@@ -4,13 +4,15 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PriceMoversPage from "../pages/PriceMoversPage";
 
-const { priceMoversMock } = vi.hoisted(() => ({
+const { priceMoversMock, priceHistoryMock } = vi.hoisted(() => ({
   priceMoversMock: vi.fn(),
+  priceHistoryMock: vi.fn(),
 }));
 
 vi.mock("../services/api", () => ({
   cards: {
     priceMovers: priceMoversMock,
+    priceHistory: priceHistoryMock,
   },
 }));
 
@@ -65,7 +67,7 @@ const response = {
 
 function LocationProbe() {
   const location = useLocation();
-  return <span data-testid="location">{location.search}</span>;
+  return <><span data-testid="location">{location.search}</span><span data-testid="pathname">{location.pathname}</span></>;
 }
 
 function renderPage(initialEntry = "/market-movers") {
@@ -81,6 +83,17 @@ describe("PriceMoversPage", () => {
   beforeEach(() => {
     priceMoversMock.mockReset();
     priceMoversMock.mockResolvedValue(response);
+    priceHistoryMock.mockReset();
+    priceHistoryMock.mockResolvedValue({
+      cardId: card.id,
+      variant: "Normal",
+      field: "marketPrice",
+      currency: "USD",
+      rangeDays: 90,
+      points: [],
+      summary: { current: null, previous: null, low: null, high: null, changeAmount: null, changePercent: null },
+      emptyReason: "NO_HISTORY",
+    });
   });
 
   it("renders phase-one global price movers and reloads when controls change", async () => {
@@ -90,7 +103,8 @@ describe("PriceMoversPage", () => {
     await waitFor(() => expect(priceMoversMock).toHaveBeenCalledWith({ window: "24h", type: "gainers", variant: "all", rarity: "all", field: "marketPrice", limit: 50 }));
     expect(screen.getByText("Mickey Mouse")).toBeInTheDocument();
     expect(screen.getByText("+$5.00 / +100.00%")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /view mickey mouse/i })).toHaveAttribute("href", "/database/card_gain");
+    expect(screen.getByRole("button", { name: /^view mickey mouse$/i })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /view mickey mouse/i })).not.toBeInTheDocument();
 
     priceMoversMock.mockResolvedValueOnce({ ...response, variant: "all", rarity: "Enchanted" });
     await userEvent.selectOptions(screen.getByLabelText("Rarity"), "Enchanted");
@@ -100,6 +114,50 @@ describe("PriceMoversPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Top losers" }));
     await waitFor(() => expect(priceMoversMock).toHaveBeenLastCalledWith({ window: "24h", type: "losers", variant: "all", rarity: "Enchanted", field: "marketPrice", limit: 50 }));
     expect(await screen.findByText("No price movers match these filters. Try lowering the minimum price, widening the variant, or using a longer window.")).toBeInTheDocument();
+  });
+
+  it("opens the shared database popup without changing the Iconic losers URL or reloading the list", async () => {
+    const url = "/market-movers?window=7d&type=losers&rarity=Iconic";
+    priceMoversMock.mockResolvedValue({
+      ...response, window: "7d", type: "losers", rarity: "Iconic",
+      items: [{ ...response.items[0], card: { ...card, rarity: "Iconic", foilTypes: ["Satin"] }, variant: "Holofoil" }],
+    });
+    renderPage(url);
+    await userEvent.click(await screen.findByRole("button", { name: "View Mickey Mouse" }));
+
+    expect(await screen.findByRole("heading", { name: "Mickey Mouse", level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Price history", level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /sold/i })).toHaveAttribute("href", expect.stringContaining("ebay.com"));
+    expect(screen.getByTestId("pathname")).toHaveTextContent("/market-movers");
+    expect(screen.getByTestId("location")).toHaveTextContent("?window=7d&type=losers&rarity=Iconic");
+    await waitFor(() => expect(priceHistoryMock).toHaveBeenCalledWith(card.id, expect.anything()));
+
+    await userEvent.click(screen.getByRole("button", { name: "×" }));
+    expect(screen.queryByRole("heading", { name: "Mickey Mouse", level: 2 })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View Mickey Mouse" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Window")).toHaveValue("7d");
+    expect(screen.getByLabelText("Rarity")).toHaveValue("Iconic");
+    expect(screen.getByRole("button", { name: "Top losers" })).toHaveClass("bg-amber-500");
+    expect(screen.getByTestId("location")).toHaveTextContent("?window=7d&type=losers&rarity=Iconic");
+    expect(priceMoversMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])("opens the shared popup from the card thumbnail (artwork available: %s)", async (hasArtwork) => {
+    priceMoversMock.mockResolvedValue({ ...response, items: [{ ...response.items[0], card: { ...card, imageUrl: hasArtwork ? card.imageUrl : "" } }] });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "View Mickey Mouse artwork and details" }));
+    expect(await screen.findByRole("heading", { name: "Mickey Mouse", level: 2 })).toBeInTheDocument();
+    expect(screen.getByTestId("pathname")).toHaveTextContent("/market-movers");
+  });
+
+  it("opens card details using the keyboard without navigating", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const trigger = await screen.findByRole("button", { name: "View Mickey Mouse" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("heading", { name: "Mickey Mouse", level: 2 })).toBeInTheDocument();
+    expect(screen.getByTestId("pathname")).toHaveTextContent("/market-movers");
   });
 
   it("sends minimum price and minimum percent filters", async () => {

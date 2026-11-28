@@ -266,6 +266,38 @@ test("anonymous user views phase-one price movers", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Top losers" })).toBeVisible();
 });
 
+for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+  test(`market movers reuses the database popup without navigation at ${viewport.width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    const path = "/market-movers?window=7d&type=losers&rarity=Iconic";
+    await page.goto(path);
+    const originalUrl = page.url();
+    const title = page.getByRole("button", { name: "View Mickey Mouse", exact: true });
+    await title.click();
+    await expect(page.getByRole("heading", { name: "Mickey Mouse", level: 2 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Price history", level: 3 })).toBeVisible();
+    await expect(page.getByRole("link", { name: /sold/i })).toBeVisible();
+    await expect(page).toHaveURL(originalUrl);
+    await testInfo.attach(`market-movers-popup-${viewport.width}`, { body: await page.screenshot(), contentType: "image/png" });
+
+    await page.getByRole("button", { name: "×", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Mickey Mouse", level: 2 })).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: /^Window/ })).toHaveValue("7d");
+    await expect(page.getByRole("combobox", { name: /^Rarity/ })).toHaveValue("Iconic");
+    await expect(page).toHaveURL(originalUrl);
+
+    await title.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "Mickey Mouse", level: 2 })).toBeVisible();
+    await page.mouse.click(4, viewport.height / 2); // Backdrop margin, clear of the sticky navigation.
+    await expect(page.getByRole("heading", { name: "Mickey Mouse", level: 2 })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "View Mickey Mouse artwork and details", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Mickey Mouse", level: 2 })).toBeVisible();
+    await expect(page).toHaveURL(originalUrl);
+  });
+}
+
 test("anonymous user browses database, opens card detail, and runs master-set estimate", async ({ page }) => {
   await page.goto("/database");
   await expect(page.getByText("Mickey Mouse").first()).toBeVisible();

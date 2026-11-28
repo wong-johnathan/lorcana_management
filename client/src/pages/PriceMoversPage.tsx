@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
+import CardDetail from "../components/CardDetail";
 import { cards as cardsApi } from "../services/api";
-import type { PriceMoverField, PriceMoverType, PriceMoverWindow, PriceMoversResponse } from "../types";
+import type { Card, PriceMoverField, PriceMoverType, PriceMoverWindow, PriceMoversResponse } from "../types";
 import { cardImageUrl } from "../utils/cardImages";
 import {
   MOVER_FIELD_OPTIONS as FIELDS,
@@ -70,6 +71,7 @@ export default function PriceMoversPage() {
   const [data, setData] = useState<PriceMoversResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [detailCard, setDetailCard] = useState<Card | null>(null);
 
   // The URL owns the control state, so share/reload/back restore the exact view.
   // `replace` keeps rapid input (every keystroke) from flooding browser history.
@@ -234,15 +236,22 @@ export default function PriceMoversPage() {
             return (
               <article key={`${item.card.id}-${item.variant}`} className="flex gap-3 rounded-xl border border-gray-800 bg-gray-900/60 p-3">
                 <div className="w-12 shrink-0 text-center text-lg font-bold text-gray-500">#{index + 1}</div>
-                {item.card.imageUrl ? (
-                  <img src={cardImageUrl(item.card)} alt={item.card.name} className="h-24 w-16 rounded object-cover" />
-                ) : (
-                  <div className="h-24 w-16 rounded bg-gray-800" />
-                )}
+                <button
+                  type="button"
+                  onClick={() => setDetailCard(item.card)}
+                  aria-label={`View ${item.card.name} artwork and details`}
+                  className="shrink-0 self-start rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
+                >
+                  {item.card.imageUrl ? (
+                    <img src={cardImageUrl(item.card)} alt={item.card.name} className="h-24 w-16 rounded object-cover" />
+                  ) : (
+                    <div className="h-24 w-16 rounded bg-gray-800" />
+                  )}
+                </button>
                 <div className="min-w-0 flex-1">
-                  <Link to={`/database/${item.card.id}`} aria-label={`View ${item.card.name}`} className="font-semibold text-gray-100 hover:text-amber-300">
+                  <button type="button" onClick={() => setDetailCard(item.card)} aria-label={`View ${item.card.name}`} className="text-left font-semibold text-gray-100 hover:text-amber-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">
                     {item.card.name}
-                  </Link>
+                  </button>
                   {item.card.subtitle && <p className="truncate text-sm text-gray-400">{item.card.subtitle}</p>}
                   <p className="mt-1 text-xs text-gray-500">{item.card.setName} · {item.card.rarity} · {item.variant}</p>
                   <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
@@ -259,6 +268,9 @@ export default function PriceMoversPage() {
             );
           })}
         </div>
+      )}
+      {detailCard && (
+        <CardDetail card={detailCard} onClose={() => setDetailCard(null)} />
       )}
     </div>
   );

@@ -1004,6 +1004,8 @@ describe("cards routes", () => {
   });
 
   it("measures price history change across the selected range, not just the last day", async () => {
+    // Keep the dated snapshots inside the requested window without freezing HTTP timers.
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-10T00:00:00Z"));
     prismaMock.card.findUnique.mockResolvedValueOnce({ id: "card_simba", tcgPlayerId: 555 });
     prismaMock.tcgcsvPriceSnapshot.findMany.mockResolvedValueOnce([
       { productId: 555, variant: "Normal", marketPrice: 71.57, lowPrice: null, midPrice: null, highPrice: null, directLowPrice: null, run: { sourceUpdatedAt: new Date("2026-08-11T20:05:42Z") } },
