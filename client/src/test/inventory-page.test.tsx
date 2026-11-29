@@ -3,7 +3,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import InventoryPage from "../pages/InventoryPage";
-import { inventory } from "../services/api";
+import { inventory, cards } from "../services/api";
+import { operation, preview, item, historyCard } from "./inventory-history.fixtures";
 import type { Card, InventoryEntry, InventoryStats } from "../types";
 
 vi.mock("../components/FilterBar", () => ({
@@ -20,9 +21,15 @@ vi.mock("../services/api", () => ({
     stats: vi.fn(),
     update: vi.fn(),
     remove: vi.fn(),
-    wipe: vi.fn(),
+
+    activity: vi.fn(),
+    activityDetail: vi.fn(),
+    undo: vi.fn(),
+    createPreview: vi.fn(),
+    preview: vi.fn(),
+    commitPreview: vi.fn(),
   },
-  cards: { get: vi.fn() },
+  cards: { get: vi.fn(), priceHistory: vi.fn() },
 }));
 
 function makeCard(overrides: Partial<Card> = {}): Card {
@@ -84,7 +91,61 @@ describe("InventoryPage", () => {
     vi.mocked(inventory.stats).mockReset();
     vi.mocked(inventory.update).mockReset();
     vi.mocked(inventory.remove).mockReset();
-    vi.mocked(inventory.wipe).mockReset();
+
+  });
+
+  it("opens private Activity from its URL and explains forward-only recording", async () => {
+    vi.mocked(inventory.list).mockResolvedValue([]);
+    vi.mocked(inventory.stats).mockResolvedValue(stats);
+    vi.mocked(inventory.activity).mockResolvedValue({ operations: [], pagination: { page: 1, limit: 20, total: 0, totalPages: 0 }, recordingStartedAt: null, currentRevision: 0 });
+    render(<MemoryRouter initialEntries={["/inventory?tab=activity"]}><InventoryPage /></MemoryRouter>);
+    expect(await screen.findByRole("tab", { name: "Activity" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText(/Activity is recorded from this update onward/)).toBeVisible();
+  });
+
+  it("shows manual edit failures rather than silently losing the edit", async () => {
+    vi.mocked(inventory.list).mockResolvedValue([makeInventoryEntry()]);
+    vi.mocked(inventory.stats).mockResolvedValue(stats);
+    vi.mocked(inventory.update).mockRejectedValue(new Error("Listed copies cannot be removed"));
+    render(<MemoryRouter><InventoryPage /></MemoryRouter>);
+    await userEvent.click(await screen.findByRole("button", { name: /Mickey Mouse/i }));
+    await userEvent.click(screen.getByRole("button", { name: /add normal card/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Listed copies cannot be removed");
+  });
+
+  it("reviews server full-collection wipe counts even while collection is filtered, then reloads", async () => {
+    vi.mocked(inventory.list).mockResolvedValue([makeInventoryEntry()]);
+    vi.mocked(inventory.stats).mockResolvedValue(stats);
+    vi.mocked(inventory.createPreview).mockResolvedValue({ ...preview, action: "WIPE" });
+    vi.mocked(inventory.commitPreview).mockResolvedValue({ operation, replayed: false, changedCards: 200, removedCounts: preview.removedCounts });
+    render(<MemoryRouter><InventoryPage /></MemoryRouter>);
+    await screen.findByRole("button", { name: /Mickey Mouse/i });
+    await userEvent.click(screen.getByRole("button", { name: "Mock filters" }));
+    await userEvent.click(screen.getByRole("button", { name: "Wipe" }));
+    expect(await screen.findByText("200 affected cards")).toBeVisible();
+    expect(inventory.createPreview).toHaveBeenCalledWith("WIPE");
+    expect(inventory.commitPreview).not.toHaveBeenCalled();
+    const calls = vi.mocked(inventory.list).mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: "Confirm wipe" }));
+    expect(await screen.findByText(/Bulk action completed/)).toBeVisible();
+    expect(inventory.commitPreview).toHaveBeenCalledWith("preview-1");
+    await waitFor(() => expect(inventory.list).toHaveBeenCalledTimes(calls + 1));
+    expect(inventory.list).toHaveBeenLastCalledWith({ search: "mickey" });
+  });
+
+  it("fetches the full card for the real existing popup from Activity", async () => {
+    vi.mocked(inventory.list).mockResolvedValue([]);
+    vi.mocked(inventory.stats).mockResolvedValue(stats);
+    vi.mocked(inventory.activity).mockResolvedValue({ operations: [operation], pagination: preview.pagination, recordingStartedAt: null, currentRevision: 3 });
+    vi.mocked(inventory.activityDetail).mockResolvedValue({ operation, items: [item], pagination: preview.pagination });
+    vi.mocked(cards.get).mockResolvedValue(historyCard);
+    vi.mocked(cards.priceHistory).mockRejectedValue(new Error("No history"));
+    render(<MemoryRouter initialEntries={["/inventory?tab=activity"]}><InventoryPage /></MemoryRouter>);
+    await userEvent.click(await screen.findByRole("button", { name: "Show card changes" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Elsa — Spirit" }));
+    expect(await screen.findByRole("heading", { name: "Elsa" })).toBeVisible();
+    expect(cards.get).toHaveBeenCalledWith("history-card");
+    expect(screen.getByRole("tab", { name: "Activity" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("updates edited row state from the API response without reloading the inventory list", async () => {

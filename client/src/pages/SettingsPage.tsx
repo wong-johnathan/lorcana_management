@@ -6,6 +6,7 @@ import ProfileForm from "../components/profile/ProfileForm";
 import ProfileImageUploader from "../components/profile/ProfileImageUploader";
 import AccountSettingsPanel from "../components/profile/AccountSettingsPanel";
 import KeepPolicyPanel from "../components/inventory/KeepPolicyPanel";
+import BulkInventoryPreview from "../components/inventory/BulkInventoryPreview";
 import TransactionHistory from "../components/profile/TransactionHistory";
 import { useAuth } from "../context/AuthContext";
 import { copyTextToClipboard } from "../utils/clipboard";
@@ -18,6 +19,7 @@ export default function SettingsPage() {
   const [keepPolicy, setKeepPolicy] = useState<InventoryPolicy | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [trimOpen, setTrimOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [linkingGoogle, setLinkingGoogle] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
@@ -286,6 +288,12 @@ export default function SettingsPage() {
           saving={saving}
           onSave={handleKeepPolicySave}
         />
+        <button type="button" disabled={saving} onClick={() => setTrimOpen(true)} className="rounded bg-red-800 px-4 py-2 text-sm disabled:opacity-50">Remove Extras</button>
+        <p className="text-sm text-gray-400">Review a server preview using your saved keep policy before removing surplus copies.</p>
+        {trimOpen && <BulkInventoryPreview action="TRIM" onClose={() => setTrimOpen(false)} onCommitted={async () => {
+          await Promise.all([inventoryApi.list(), inventoryApi.stats()]);
+          setSuccess("Remove Extras completed. Collection and stats refreshed.");
+        }} />}
       </div>
 
       <div className="bg-gray-900 rounded-lg border border-gray-800 p-4 space-y-4">

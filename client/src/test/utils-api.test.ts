@@ -103,10 +103,16 @@ describe("API client wrapper", () => {
       inventory.list({ color: "Amber" }),
       inventory.add("card_1", 1, 0, 0),
       inventory.update("entry_1", { quantity: 2 }),
-      inventory.wipe(),
+      inventory.createPreview("WIPE"),
+      inventory.preview("preview_1"),
+      inventory.commitPreview("preview_1"),
+      inventory.activity(),
+      inventory.activity({ type: "UPDATE", source: "MANUAL", search: "Elsa", from: "2026-01-01", to: "2026-11-29", page: 2, limit: 20 }),
+      inventory.activityDetail("operation_1"),
+      inventory.undo("operation_1"),
       inventory.getPolicy(),
       inventory.updatePolicy({ keepNormalQuantity: 4, keepFoilQuantity: 1, keepHolofoilQuantity: 1 }),
-      inventory.removeExtras(),
+      inventory.createPreview("TRIM"),
       inventory.getRetentionOverride("card_1"),
       inventory.updateRetentionOverride("card_1", { keepNormalQuantity: 8 }),
       inventory.deleteRetentionOverride("card_1"),
@@ -145,6 +151,12 @@ describe("API client wrapper", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/auth/link-google", expect.objectContaining({ method: "POST", body: JSON.stringify({ credential: "google-link-token" }) }));
     expect(fetchMock).toHaveBeenCalledWith("/api/auth/me", expect.objectContaining({ method: "DELETE", body: JSON.stringify({ confirmUsername: "jw", confirmText: "DELETE" }) }));
     expect(fetchMock).toHaveBeenCalledWith("/api/public/collection/user_1?rarity=Common", expect.any(Object));
-    expect(fetchMock).toHaveBeenCalledWith("/api/inventory/remove-extras", expect.objectContaining({ method: "POST" }));
+    expect(fetchMock).toHaveBeenCalledWith("/api/inventory/previews", expect.objectContaining({ method: "POST", body: JSON.stringify({ action: "TRIM" }) }));
+    expect(fetchMock).toHaveBeenCalledWith("/api/inventory/previews", expect.objectContaining({ method: "POST", body: JSON.stringify({ action: "WIPE" }) }));
+    expect(fetchMock).toHaveBeenCalledWith("/api/inventory/previews/preview_1?page=1&limit=50", expect.any(Object));
+    expect(fetchMock).toHaveBeenCalledWith("/api/inventory/previews/preview_1/commit", expect.objectContaining({ method: "POST", body: "{}" }));
+    expect(fetchMock).toHaveBeenCalledWith("/api/inventory/activity?type=UPDATE&source=MANUAL&search=Elsa&from=2026-01-01&to=2026-11-29&page=2&limit=20", expect.any(Object));
+    expect(fetchMock).toHaveBeenCalledWith("/api/inventory/activity/operation_1?page=1&limit=50", expect.any(Object));
+    expect(fetchMock).toHaveBeenCalledWith("/api/inventory/activity/operation_1/undo", expect.objectContaining({ method: "POST", body: "{}" }));
   });
 });

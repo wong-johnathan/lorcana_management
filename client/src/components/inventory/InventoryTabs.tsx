@@ -7,6 +7,7 @@ interface InventoryTabsProps {
   statsLabel?: string;
   profileLabel?: string;
   showProfile?: boolean;
+  showActivity?: boolean;
 }
 
 export default function InventoryTabs({
@@ -16,6 +17,7 @@ export default function InventoryTabs({
   statsLabel = "Stats",
   profileLabel = "Profile",
   showProfile = false,
+  showActivity = false,
 }: InventoryTabsProps) {
   const tabClass = (tab: InventoryTab) =>
     `px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
@@ -45,6 +47,8 @@ export default function InventoryTabs({
         >
           {statsLabel}
         </button>
+        {showActivity && <button type="button" role="tab" aria-selected={activeTab === "activity"}
+          className={tabClass("activity")} onClick={() => onTabChange("activity")}>Activity</button>}
         {showProfile && (
           <button
             type="button"
