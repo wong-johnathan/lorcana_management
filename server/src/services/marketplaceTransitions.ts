@@ -27,6 +27,8 @@ import {
   variantColumn,
 } from "./marketplace.js";
 
+import { lockInventoryUsers } from "./inventoryLocks.js";
+import { changeFor, counts, recordInventoryOperation } from "./inventoryHistory.js";
 const prisma = new PrismaClient();
 
 /** 30-day auto-transfer window (A4), measured from `soldAt`. */
@@ -143,6 +145,8 @@ export async function markSold(
       throw new MarketplaceError(409, "Enquiry is not active");
     }
 
+    await lockInventoryUsers(tx, [enquiry.sellerId, enquiry.buyerId]);
+
     // Idempotency: an enquiry can be marked sold at most once. A second call
     // would otherwise mint duplicate PENDING_CONFIRMATION rows and keep
     // decrementing the listing.
@@ -243,15 +247,16 @@ export async function adjustQuantity(
     throw new MarketplaceError(409, "Quantity must be at least 1");
   }
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.marketplaceTransaction.findUnique({
+    let existing = await tx.marketplaceTransaction.findUnique({
       where: { id: transactionId },
     });
+    if (!existing) throw new MarketplaceError(404, "Transaction not found");
+    await lockInventoryEntry(tx, existing.sellerId, existing.cardId);
+    existing = await tx.marketplaceTransaction.findUnique({ where: { id: transactionId } });
     if (!existing) throw new MarketplaceError(404, "Transaction not found");
     if (existing.status !== "PENDING_CONFIRMATION") {
       throw new MarketplaceError(409, "Transaction is not pending confirmation");
     }
-
-    await lockInventoryEntry(tx, existing.sellerId, existing.cardId);
 
     const listing = await tx.marketplaceListing.findUnique({
       where: { id: existing.listingId },
@@ -308,12 +313,15 @@ export async function confirmTransfer(
     throw new MarketplaceError(400, "Invalid completion cause");
   }
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.marketplaceTransaction.findUnique({
+    let existing = await tx.marketplaceTransaction.findUnique({
       where: { id: transactionId },
     });
     if (!existing) throw new MarketplaceError(404, "Transaction not found");
 
+    await lockInventoryUsers(tx, [existing.sellerId, existing.buyerId]);
     await lockInventoryEntry(tx, existing.sellerId, existing.cardId);
+    existing = await tx.marketplaceTransaction.findUnique({ where: { id: transactionId } });
+    if (!existing) throw new MarketplaceError(404, "Transaction not found");
 
     const flipped = await tx.marketplaceTransaction.updateMany({
       where: { id: transactionId, status: "PENDING_CONFIRMATION" },
@@ -325,6 +333,8 @@ export async function confirmTransfer(
     }
 
     const column = variantColumn(existing.variant);
+    const sellerBefore = counts(await tx.inventoryEntry.findFirst({ where: { userId: existing.sellerId, cardId: existing.cardId } }));
+    const buyerBefore = counts(await tx.inventoryEntry.findFirst({ where: { userId: existing.buyerId, cardId: existing.cardId } }));
 
     // Seller decrement, guarded against underflow (defensive against drift;
     // abort + log otherwise — design §6.5 step 3, §11).
@@ -359,6 +369,15 @@ export async function confirmTransfer(
       },
       update: columnMutation(column, "increment", existing.quantity),
     });
+
+    const card = await tx.card.findUnique({ where: { id: existing.cardId } });
+    if (!card) throw new Error("Transfer card not found");
+    const sellerAfter = { ...sellerBefore, [column]: sellerBefore[column] - existing.quantity };
+    const buyerAfter = { ...buyerBefore, [column]: buyerBefore[column] + existing.quantity };
+    const source = cause === "AUTO_TRANSFER" ? "SYSTEM" : "MARKETPLACE";
+    const metadata = { transactionId, actorLabel: cause === "AUTO_TRANSFER" ? "Automatic transfer" : "Buyer confirmation" };
+    await recordInventoryOperation(tx, existing.sellerId, "SALE", source, [changeFor(card, sellerBefore, sellerAfter)], metadata);
+    await recordInventoryOperation(tx, existing.buyerId, "PURCHASE", source, [changeFor(card, buyerBefore, buyerAfter)], metadata);
 
     // Inline system event so the seller sees the buyer confirmed.
     await tx.enquiryMessage.create({
@@ -492,27 +511,31 @@ export async function autoTransferDue(
  * Wrapped in one transaction.
  */
 export async function disableUser(userId: string): Promise<DisableUserResult> {
-  return prisma.$transaction(async (tx) => {
-    await tx.user.update({
-      where: { id: userId },
-      data: { disabledAt: new Date() },
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const discovered = await prisma.marketplaceTransaction.findMany({
+      where: { status: "PENDING_CONFIRMATION", OR: [{ buyerId: userId }, { sellerId: userId }] },
+      select: { sellerId: true },
     });
-
-    const pending = await tx.marketplaceTransaction.findMany({
-      where: {
-        status: "PENDING_CONFIRMATION",
-        OR: [{ buyerId: userId }, { sellerId: userId }],
-      },
-      select: { id: true, sellerId: true, cardId: true },
+    const owners = [...new Set([userId, ...discovered.map((row) => row.sellerId)])];
+    const outcome = await prisma.$transaction(async (tx) => {
+      await lockInventoryUsers(tx, owners);
+      const pending = await tx.marketplaceTransaction.findMany({
+        where: { status: "PENDING_CONFIRMATION", OR: [{ buyerId: userId }, { sellerId: userId }] },
+        select: { id: true, sellerId: true, cardId: true },
+      });
+      // Retry rather than acquiring an extra owner out of order. markSold locks
+      // both parties, so once this complete set is held no new pending deal can enter.
+      if (pending.some((row) => !owners.includes(row.sellerId))) return null;
+      await tx.user.update({ where: { id: userId }, data: { disabledAt: new Date() } });
+      let cancelled = 0;
+      for (const row of pending) {
+        await lockInventoryEntry(tx, row.sellerId, row.cardId);
+        const result = await cancelPendingWithTx(tx, row.id, "SYSTEM");
+        if (!result.alreadyCancelled) cancelled += 1;
+      }
+      return { userId, cancelled };
     });
-
-    let cancelled = 0;
-    for (const row of pending) {
-      await lockInventoryEntry(tx, row.sellerId, row.cardId);
-      const outcome = await cancelPendingWithTx(tx, row.id, "SYSTEM");
-      if (!outcome.alreadyCancelled) cancelled += 1;
-    }
-
-    return { userId, cancelled };
-  });
+    if (outcome) return outcome;
+  }
+  throw new MarketplaceError(409, "Marketplace activity changed. Retry disabling this user.");
 }

@@ -607,8 +607,16 @@ marketplaceRouter.patch("/listings/:id", async (req: AuthRequest, res: Response)
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      await lockInventoryEntry(tx, userId, listing.cardId);
+      const current = await tx.marketplaceListing.findUnique({ where: { id } });
+      if (!current) throw new MarketplaceError(404, "Listing not found");
+      if (current.hiddenAt) throw new MarketplaceError(410, "Listing is no longer available");
+      if (lockedRequested) {
+        if (current.status !== "ACTIVE") throw new MarketplaceError(409, "Listing is not active");
+        const pending = await tx.marketplaceTransaction.findFirst({ where: { listingId: id, status: "PENDING_CONFIRMATION" } });
+        if (pending) throw new MarketplaceError(409, "Price, currency, and quantity are locked while a transaction is pending");
+      }
       if (quantity !== undefined) {
-        await lockInventoryEntry(tx, userId, listing.cardId);
         const available = await availableCount(
           tx,
           userId,
@@ -640,14 +648,15 @@ marketplaceRouter.delete("/listings/:id", async (req: AuthRequest, res: Response
       throw new MarketplaceError(403, "Only the seller can delete this listing");
     }
 
-    // D9: hard delete is allowed only when the listing has zero transactions of
-    // any status (incl. pending) so the review/reference ledger is preserved.
-    const txCount = await prisma.marketplaceTransaction.count({ where: { listingId: id } });
-    if (txCount > 0) {
-      throw new MarketplaceError(409, "Cannot delete a listing with transaction history");
-    }
-
-    await prisma.marketplaceListing.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await lockInventoryEntry(tx, userId, listing.cardId);
+      const current = await tx.marketplaceListing.findUnique({ where: { id } });
+      if (!current) throw new MarketplaceError(404, "Listing not found");
+      // Preserve D9's transaction/review ledger, checked under the owner lock.
+      const txCount = await tx.marketplaceTransaction.count({ where: { listingId: id } });
+      if (txCount > 0) throw new MarketplaceError(409, "Cannot delete a listing with transaction history");
+      await tx.marketplaceListing.delete({ where: { id } });
+    });
     res.status(204).send();
   } catch (error) {
     sendError(res, error);

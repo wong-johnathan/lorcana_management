@@ -3,7 +3,6 @@ import { PrismaClient } from "@prisma/client";
 import { authenticateToken, AuthRequest } from "../middleware/auth.js";
 import {
   DEFAULT_INVENTORY_POLICY,
-  resolveKeepCounts,
   type InventoryPolicyLike,
   type RetentionOverrideLike,
 } from "../services/inventoryPolicy.js";
@@ -12,35 +11,16 @@ import {
   compareNullableNumber as compareNullableNumberByIndex,
 } from "../utils/cardSort.js";
 
+import { inventoryHistory, InventoryError } from "../services/inventoryHistory.js";
+import { lockInventoryUsers } from "../services/inventoryLocks.js";
 const prisma = new PrismaClient();
 export const inventoryRouter = Router();
 
 export type InventoryPrice = { variant: string; marketPrice: number | null };
-export type InventoryVariant = "normal" | "foil" | "holofoil";
-export type InventoryCountsInput = {
-  quantity?: unknown;
-  foilQuantity?: unknown;
-  holofoilQuantity?: unknown;
-};
-export type CardFinishInfo = { foilTypes: string[] };
-
+export { parseCount, validateRequestedCounts, availableInventoryVariants } from "../services/inventoryVariants.js";
+export type { InventoryVariant, InventoryCountsInput, CardFinishInfo } from "../services/inventoryVariants.js";
 const FOIL_VARIANTS = ["Foil", "Cold Foil"];
 const HOLOFOIL_VARIANTS = ["Holofoil", "Cold Foil", "Foil"];
-const HOLOFOIL_FOIL_TYPES = new Set([
-  "CalendarWave",
-  "FreeForm1",
-  "FreeForm2",
-  "Glitter",
-  "Lava",
-  "Lore",
-  "Magma",
-  "RainbowPillars",
-  "Satin",
-  "SeaWave",
-  "Tempest",
-  "VerticalWave",
-]);
-
 export function marketPriceForVariant(
   prices: InventoryPrice[],
   variants: string[]
@@ -49,37 +29,6 @@ export function marketPriceForVariant(
     .map((variant) => prices.find((p) => p.variant.toLowerCase() === variant.toLowerCase()))
     .find((p): p is InventoryPrice => Boolean(p));
   return price?.marketPrice ?? null;
-}
-
-export function availableInventoryVariants(card: CardFinishInfo): Set<InventoryVariant> {
-  const foilTypes = card.foilTypes ?? [];
-  const variants = new Set<InventoryVariant>();
-
-  if (foilTypes.length === 0 || foilTypes.includes("None")) variants.add("normal");
-  if (foilTypes.includes("Silver")) variants.add("foil");
-  if (foilTypes.some((type) => HOLOFOIL_FOIL_TYPES.has(type))) variants.add("holofoil");
-
-  return variants;
-}
-
-export function parseCount(value: unknown, defaultValue = 0): number {
-  if (value === undefined) return defaultValue;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
-    throw new Error("Quantities must be non-negative integers");
-  }
-  return value;
-}
-
-export function validateRequestedCounts(card: CardFinishInfo, counts: InventoryCountsInput): string | null {
-  const available = availableInventoryVariants(card);
-  const quantity = parseCount(counts.quantity);
-  const foilQuantity = parseCount(counts.foilQuantity);
-  const holofoilQuantity = parseCount(counts.holofoilQuantity);
-
-  if (quantity > 0 && !available.has("normal")) return "Normal is not available for this card";
-  if (foilQuantity > 0 && !available.has("foil")) return "Foil is not available for this card";
-  if (holofoilQuantity > 0 && !available.has("holofoil")) return "Holofoil is not available for this card";
-  return null;
 }
 
 export const compareNullableNumber = compareNullableNumberByIndex;
@@ -101,12 +50,6 @@ async function getOrCreateInventoryPolicy(userId: string, db: any = prisma) {
   });
 }
 
-function addRemovedCounts(total: ReturnType<typeof emptyCounts>, removed: ReturnType<typeof emptyCounts>) {
-  total.quantity += removed.quantity;
-  total.foilQuantity += removed.foilQuantity;
-  total.holofoilQuantity += removed.holofoilQuantity;
-}
-
 function parseKeepQuantity(value: unknown, allowNull = false): number | null | undefined {
   if (value === undefined) return undefined;
   if (value === null && allowNull) return null;
@@ -125,24 +68,14 @@ function serializeRetentionOverride(override: RetentionOverrideLike & { cardId?:
   };
 }
 
-function emptyCounts() {
-  return { quantity: 0, foilQuantity: 0, holofoilQuantity: 0 };
-}
-
-function countsFromEntry(entry: { quantity: number; foilQuantity: number; holofoilQuantity: number } | null | undefined) {
-  if (!entry) return emptyCounts();
-  return {
-    quantity: entry.quantity,
-    foilQuantity: entry.foilQuantity,
-    holofoilQuantity: entry.holofoilQuantity,
-  };
-}
-
 inventoryRouter.use(authenticateToken);
 
 inventoryRouter.get("/policy", async (req: AuthRequest, res: Response) => {
   try {
-    const policy = await getOrCreateInventoryPolicy(req.user!.userId);
+    const policy = await prisma.$transaction(async (tx) => {
+      await lockInventoryUsers(tx, [req.user!.userId]);
+      return getOrCreateInventoryPolicy(req.user!.userId, tx);
+    });
     res.json(serializePolicy(policy));
   } catch (error) {
     console.error("Inventory policy get error:", error);
@@ -174,10 +107,11 @@ inventoryRouter.patch("/policy", async (req: AuthRequest, res: Response) => {
       ...(keepHolofoilQuantity !== undefined && { keepHolofoilQuantity }),
     };
 
-    const policy = await prisma.userInventoryPolicy.upsert({
-      where: { userId },
-      create: { userId, ...DEFAULT_INVENTORY_POLICY, ...data },
-      update: data,
+    const policy = await prisma.$transaction(async (tx) => {
+      await lockInventoryUsers(tx, [userId]);
+      return tx.userInventoryPolicy.upsert({
+        where: { userId }, create: { userId, ...DEFAULT_INVENTORY_POLICY, ...data }, update: data,
+      });
     });
 
     res.json(serializePolicy(policy));
@@ -254,10 +188,9 @@ inventoryRouter.put("/retention/:cardId", async (req: AuthRequest, res: Response
       ...(keepHolofoilQuantity !== undefined && { keepHolofoilQuantity }),
     };
 
-    const override = await prisma.cardRetentionOverride.upsert({
-      where: { userId_cardId: { userId, cardId } },
-      create: { userId, cardId, ...data },
-      update: data,
+    const override = await prisma.$transaction(async (tx) => {
+      await lockInventoryUsers(tx, [userId]);
+      return tx.cardRetentionOverride.upsert({ where: { userId_cardId: { userId, cardId } }, create: { userId, cardId, ...data }, update: data });
     });
     res.json({ override: serializeRetentionOverride(override) });
   } catch (error) {
@@ -270,7 +203,10 @@ inventoryRouter.delete("/retention/:cardId", async (req: AuthRequest, res: Respo
   try {
     const userId = req.user!.userId;
     const { cardId } = req.params as { cardId: string };
-    await prisma.cardRetentionOverride.deleteMany({ where: { userId, cardId } });
+    await prisma.$transaction(async (tx) => {
+      await lockInventoryUsers(tx, [userId]);
+      await tx.cardRetentionOverride.deleteMany({ where: { userId, cardId } });
+    });
     res.status(204).send();
   } catch (error) {
     console.error("Retention override delete error:", error);
@@ -278,60 +214,33 @@ inventoryRouter.delete("/retention/:cardId", async (req: AuthRequest, res: Respo
   }
 });
 
-inventoryRouter.post("/remove-extras", async (req: AuthRequest, res: Response) => {
-  try {
-    const userId = req.user!.userId;
-
-    const result = await prisma.$transaction(async (tx) => {
-      const [policy, overrides, entries] = await Promise.all([
-        getOrCreateInventoryPolicy(userId, tx),
-        tx.cardRetentionOverride.findMany({ where: { userId } }),
-        tx.inventoryEntry.findMany({ where: { userId } }),
-      ]);
-
-      const overrideByCardId = new Map(overrides.map((override) => [override.cardId, override]));
-      const removedCopies = emptyCounts();
-      let updatedEntries = 0;
-      let deletedEntries = 0;
-
-      for (const entry of entries) {
-        const owned = countsFromEntry(entry);
-        const keep = resolveKeepCounts(policy, overrideByCardId.get(entry.cardId));
-        const next = {
-          quantity: Math.min(owned.quantity, keep.quantity),
-          foilQuantity: Math.min(owned.foilQuantity, keep.foilQuantity),
-          holofoilQuantity: Math.min(owned.holofoilQuantity, keep.holofoilQuantity),
-        };
-        const removed = {
-          quantity: owned.quantity - next.quantity,
-          foilQuantity: owned.foilQuantity - next.foilQuantity,
-          holofoilQuantity: owned.holofoilQuantity - next.holofoilQuantity,
-        };
-        if (removed.quantity + removed.foilQuantity + removed.holofoilQuantity <= 0) continue;
-
-        addRemovedCounts(removedCopies, removed);
-        if (next.quantity + next.foilQuantity + next.holofoilQuantity === 0) {
-          await tx.inventoryEntry.delete({ where: { id: entry.id } });
-          deletedEntries += 1;
-        } else {
-          await tx.inventoryEntry.update({ where: { id: entry.id }, data: next });
-          updatedEntries += 1;
-        }
-      }
-
-
-      return {
-        updatedEntries,
-        deletedEntries,
-        removedCopies,
-      };
-    });
-
-    res.json(result);
-  } catch (error) {
-    console.error("Inventory remove extras error:", error);
-    res.status(500).json({ error: "Internal server error" });
-  }
+const history = inventoryHistory(prisma);
+function inventoryError(res: Response, error: unknown) {
+  if (error instanceof InventoryError) { res.status(error.status).json({ error: error.message }); return; }
+  console.error("Inventory history error:", error);
+  res.status(500).json({ error: "Internal server error" });
+}
+function previewRequired(_req: AuthRequest, res: Response) {
+  res.status(409).json({ error: "Preview required. Refresh and review the bulk action before confirming.", code: "PREVIEW_REQUIRED" });
+}
+inventoryRouter.post("/remove-extras", previewRequired);
+inventoryRouter.get("/activity", async (req: AuthRequest, res: Response) => {
+  try { res.json(await history.activity(req.user!.userId, req.query)); } catch (error) { inventoryError(res, error); }
+});
+inventoryRouter.get("/activity/:id", async (req: AuthRequest, res: Response) => {
+  try { res.json(await history.detail(req.user!.userId, req.params.id as string, req.query)); } catch (error) { inventoryError(res, error); }
+});
+inventoryRouter.post("/activity/:id/undo", async (req: AuthRequest, res: Response) => {
+  try { res.json(await history.undo(req.user!.userId, req.params.id as string)); } catch (error) { inventoryError(res, error); }
+});
+inventoryRouter.post("/previews", async (req: AuthRequest, res: Response) => {
+  try { res.json(await history.createPreview(req.user!.userId, req.body?.action)); } catch (error) { inventoryError(res, error); }
+});
+inventoryRouter.get("/previews/:id", async (req: AuthRequest, res: Response) => {
+  try { res.json(await history.preview(req.user!.userId, req.params.id as string, req.query)); } catch (error) { inventoryError(res, error); }
+});
+inventoryRouter.post("/previews/:id/commit", async (req: AuthRequest, res: Response) => {
+  try { res.json(await history.commit(req.user!.userId, req.params.id as string)); } catch (error) { inventoryError(res, error); }
 });
 
 inventoryRouter.get("/", async (req: AuthRequest, res: Response) => {
@@ -445,16 +354,7 @@ inventoryRouter.get("/stats", async (req: AuthRequest, res: Response) => {
   }
 });
 
-inventoryRouter.delete("/", async (req: AuthRequest, res: Response) => {
-  try {
-    const userId = req.user!.userId;
-    const result = await prisma.inventoryEntry.deleteMany({ where: { userId } });
-    res.json({ deleted: result.count });
-  } catch (error) {
-    console.error("Inventory wipe error:", error);
-    res.status(500).json({ error: "Internal server error" });
-  }
-});
+inventoryRouter.delete("/", previewRequired);
 
 inventoryRouter.get("/export/csv", async (req: AuthRequest, res: Response) => {
   try {
@@ -511,134 +411,13 @@ inventoryRouter.get("/export/decklist", async (req: AuthRequest, res: Response) 
 
 inventoryRouter.post("/", async (req: AuthRequest, res: Response) => {
   try {
-    const userId = req.user!.userId;
-    const {
-      cardId,
-      quantity: rawQuantity = 1,
-      foilQuantity: rawFoilQuantity = 0,
-      holofoilQuantity: rawHolofoilQuantity = 0,
-    } = req.body;
-
-    if (!cardId) {
-      res.status(400).json({ error: "cardId is required" });
-      return;
-    }
-
-    let quantity: number;
-    let foilQuantity: number;
-    let holofoilQuantity: number;
-    try {
-      quantity = parseCount(rawQuantity, 1);
-      foilQuantity = parseCount(rawFoilQuantity);
-      holofoilQuantity = parseCount(rawHolofoilQuantity);
-    } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : "Invalid quantity" });
-      return;
-    }
-
-    const card = await prisma.card.findUnique({ where: { id: cardId } });
-    if (!card) {
-      res.status(404).json({ error: "Card not found" });
-      return;
-    }
-
-    const validationError = validateRequestedCounts(card, { quantity, foilQuantity, holofoilQuantity });
-    if (validationError) {
-      res.status(400).json({ error: validationError });
-      return;
-    }
-
-    const existingEntry = await prisma.inventoryEntry.findFirst({ where: { userId, cardId } });
-    const entry = await prisma.inventoryEntry.upsert({
-      where: { userId_cardId: { userId, cardId } },
-      create: { userId, cardId, quantity, foilQuantity, holofoilQuantity },
-      update: {
-        quantity: { increment: quantity },
-        foilQuantity: { increment: foilQuantity },
-        holofoilQuantity: { increment: holofoilQuantity },
-      },
-      include: { card: { include: { prices: true } } },
-    });
-
-
-    res.status(201).json(entry);
-  } catch (error) {
-    console.error("Inventory add error:", error);
-    res.status(500).json({ error: "Internal server error" });
-  }
+    if (typeof req.body?.cardId !== "string" || !req.body.cardId) { res.status(400).json({ error: "cardId is required" }); return; }
+    res.status(201).json(await history.mutate(req.user!.userId, "ADD", req.body.cardId, req.body));
+  } catch (error) { inventoryError(res, error); }
 });
-
 inventoryRouter.patch("/:id", async (req: AuthRequest, res: Response) => {
-  try {
-    const userId = req.user!.userId;
-    const id = req.params.id as string;
-    const { quantity, foilQuantity, holofoilQuantity } = req.body;
-
-    try {
-      if (quantity !== undefined) parseCount(quantity);
-      if (foilQuantity !== undefined) parseCount(foilQuantity);
-      if (holofoilQuantity !== undefined) parseCount(holofoilQuantity);
-    } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : "Invalid quantity" });
-      return;
-    }
-
-    const existing = await prisma.inventoryEntry.findFirst({
-      where: { id, userId },
-      include: { card: true },
-    });
-    if (!existing) {
-      res.status(404).json({ error: "Inventory entry not found" });
-      return;
-    }
-
-    const validationError = validateRequestedCounts(existing.card, {
-      quantity: quantity ?? 0,
-      foilQuantity: foilQuantity ?? 0,
-      holofoilQuantity: holofoilQuantity ?? 0,
-    });
-    if (validationError) {
-      res.status(400).json({ error: validationError });
-      return;
-    }
-
-
-    const entry = await prisma.inventoryEntry.update({
-      where: { id },
-      data: {
-        ...(quantity !== undefined && { quantity }),
-        ...(foilQuantity !== undefined && { foilQuantity }),
-        ...(holofoilQuantity !== undefined && { holofoilQuantity }),
-      },
-      include: { card: { include: { prices: true } } },
-    });
-
-
-    res.json(entry);
-  } catch (error) {
-    console.error("Inventory update error:", error);
-    res.status(500).json({ error: "Internal server error" });
-  }
+  try { res.json(await history.mutate(req.user!.userId, "UPDATE", req.params.id as string, req.body ?? {})); } catch (error) { inventoryError(res, error); }
 });
-
 inventoryRouter.delete("/:id", async (req: AuthRequest, res: Response) => {
-  try {
-    const userId = req.user!.userId;
-    const id = req.params.id as string;
-
-    const existing = await prisma.inventoryEntry.findFirst({
-      where: { id, userId },
-    });
-    if (!existing) {
-      res.status(404).json({ error: "Inventory entry not found" });
-      return;
-    }
-
-
-    await prisma.inventoryEntry.delete({ where: { id } });
-    res.status(204).send();
-  } catch (error) {
-    console.error("Inventory delete error:", error);
-    res.status(500).json({ error: "Internal server error" });
-  }
+  try { await history.mutate(req.user!.userId, "REMOVE", req.params.id as string); res.status(204).send(); } catch (error) { inventoryError(res, error); }
 });

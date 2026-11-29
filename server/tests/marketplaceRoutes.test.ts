@@ -659,18 +659,18 @@ describe("marketplace edit listing (REQ-7/8)", () => {
     prismaMock.marketplaceListing.findUnique.mockResolvedValueOnce(listing({ sellerId: "someoneElse" }));
     await auth(request(app).patch("/api/marketplace/listings/listing1").send({ note: "x" }), sellerToken).expect(403);
 
-    prismaMock.marketplaceListing.findUnique.mockResolvedValueOnce(listing({ sellerId: "seller1", status: "ACTIVE" }));
+    prismaMock.marketplaceListing.findUnique.mockResolvedValue(listing({ sellerId: "seller1", status: "ACTIVE" }));
     prismaMock.marketplaceTransaction.findFirst.mockResolvedValueOnce({ id: "tx1", status: "PENDING_CONFIRMATION" });
     await auth(request(app).patch("/api/marketplace/listings/listing1").send({ priceMinor: 999 }), sellerToken).expect(409);
 
     // note stays editable while a transaction is pending (AC-8.2)
-    prismaMock.marketplaceListing.findUnique.mockResolvedValueOnce(listing({ sellerId: "seller1", status: "ACTIVE" }));
+    prismaMock.marketplaceListing.findUnique.mockResolvedValue(listing({ sellerId: "seller1", status: "ACTIVE" }));
     prismaMock.marketplaceListing.update.mockResolvedValueOnce(listing({ note: "updated" }));
     await auth(request(app).patch("/api/marketplace/listings/listing1").send({ note: "updated" }), sellerToken).expect(200);
   });
 
   it("re-validates quantity edits against available inventory", async () => {
-    prismaMock.marketplaceListing.findUnique.mockResolvedValueOnce(
+    prismaMock.marketplaceListing.findUnique.mockResolvedValue(
       listing({ sellerId: "seller1", status: "ACTIVE", cardId: "card1", variant: "normal" })
     );
     prismaMock.marketplaceTransaction.findFirst.mockResolvedValueOnce(null);
@@ -684,11 +684,11 @@ describe("marketplace edit listing (REQ-7/8)", () => {
 
 describe("marketplace delete listing (D9)", () => {
   it("rejects delete when transaction history exists and allows a clean delete", async () => {
-    prismaMock.marketplaceListing.findUnique.mockResolvedValueOnce(listing({ sellerId: "seller1" }));
+    prismaMock.marketplaceListing.findUnique.mockResolvedValue(listing({ sellerId: "seller1" }));
     prismaMock.marketplaceTransaction.count.mockResolvedValueOnce(1);
     await auth(request(app).delete("/api/marketplace/listings/listing1"), sellerToken).expect(409);
 
-    prismaMock.marketplaceListing.findUnique.mockResolvedValueOnce(listing({ sellerId: "seller1" }));
+    prismaMock.marketplaceListing.findUnique.mockResolvedValue(listing({ sellerId: "seller1" }));
     prismaMock.marketplaceTransaction.count.mockResolvedValueOnce(0);
     prismaMock.marketplaceListing.delete.mockResolvedValueOnce({});
     await auth(request(app).delete("/api/marketplace/listings/listing1"), sellerToken).expect(204);
@@ -1474,15 +1474,15 @@ describe("marketplace edit-listing edges", () => {
   });
 
   it("accepts null condition and note, and a valid currency", async () => {
-    prismaMock.marketplaceListing.findUnique.mockResolvedValueOnce(listing({ sellerId: "seller1", status: "ACTIVE" }));
+    prismaMock.marketplaceListing.findUnique.mockResolvedValue(listing({ sellerId: "seller1", status: "ACTIVE" }));
     prismaMock.marketplaceListing.update.mockResolvedValueOnce(listing({ condition: null }));
     await auth(request(app).patch("/api/marketplace/listings/listing1").send({ condition: null }), sellerToken).expect(200);
 
-    prismaMock.marketplaceListing.findUnique.mockResolvedValueOnce(listing({ sellerId: "seller1", status: "ACTIVE" }));
+    prismaMock.marketplaceListing.findUnique.mockResolvedValue(listing({ sellerId: "seller1", status: "ACTIVE" }));
     prismaMock.marketplaceListing.update.mockResolvedValueOnce(listing({ note: null }));
     await auth(request(app).patch("/api/marketplace/listings/listing1").send({ note: null }), sellerToken).expect(200);
 
-    prismaMock.marketplaceListing.findUnique.mockResolvedValueOnce(listing({ sellerId: "seller1", status: "ACTIVE" }));
+    prismaMock.marketplaceListing.findUnique.mockResolvedValue(listing({ sellerId: "seller1", status: "ACTIVE" }));
     prismaMock.marketplaceTransaction.findFirst.mockResolvedValueOnce(null);
     prismaMock.marketplaceListing.update.mockResolvedValueOnce(listing({ currency: "EUR" }));
     await auth(request(app).patch("/api/marketplace/listings/listing1").send({ currency: "EUR" }), sellerToken).expect(200);
@@ -1500,7 +1500,7 @@ describe("marketplace edit-listing edges", () => {
   });
 
   it("applies a quantity edit within available inventory", async () => {
-    prismaMock.marketplaceListing.findUnique.mockResolvedValueOnce(
+    prismaMock.marketplaceListing.findUnique.mockResolvedValue(
       listing({ sellerId: "seller1", status: "ACTIVE", cardId: "card1", variant: "normal" })
     );
     prismaMock.marketplaceTransaction.findFirst.mockResolvedValueOnce(null);

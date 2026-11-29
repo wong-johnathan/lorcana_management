@@ -98,7 +98,7 @@ describe("marketplace admin reports (AC-22.2)", () => {
 describe("marketplace admin takedown (AC-22.2)", () => {
   it("hides the listing and resolves its linked reports atomically", async () => {
     prismaMock.user.findUnique.mockResolvedValueOnce({ isOperator: true });
-    prismaMock.marketplaceListing.findUnique.mockResolvedValueOnce({ id: "listing1", status: "ACTIVE" });
+    prismaMock.marketplaceListing.findUnique.mockResolvedValueOnce({ id: "listing1", sellerId: "seller1", cardId: "card1", status: "ACTIVE" });
     prismaMock.marketplaceListing.update.mockResolvedValueOnce({ id: "listing1" });
     prismaMock.marketplaceReport.updateMany.mockResolvedValueOnce({ count: 3 });
 

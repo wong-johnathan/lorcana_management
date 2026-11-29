@@ -7,6 +7,7 @@ import {
 } from "../services/marketplaceTransitions.js";
 import { isValidReportTargetType, REPORT_STATUSES } from "../services/marketplace.js";
 
+import { lockInventoryEntry } from "../services/marketplaceAvailability.js";
 const prisma = new PrismaClient();
 export const marketplaceAdminRouter = Router();
 
@@ -72,6 +73,7 @@ marketplaceAdminRouter.post(
         const listing = await tx.marketplaceListing.findUnique({ where: { id } });
         if (!listing) throw new MarketplaceError(404, "Listing not found");
 
+        await lockInventoryEntry(tx, listing.sellerId, listing.cardId);
         await tx.marketplaceListing.update({
           where: { id },
           data: { hiddenAt: new Date() },
