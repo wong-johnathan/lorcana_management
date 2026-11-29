@@ -6,6 +6,8 @@ import type { Prisma } from "@prisma/client";
  */
 export async function lockInventoryUsers(tx: Prisma.TransactionClient, userIds: string[]): Promise<void> {
   for (const id of [...new Set(userIds)].sort()) {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 183627401))`;
+    // PostgreSQL's lock function returns void, which Prisma cannot deserialize.
+    // Casting its result preserves the transaction-scoped lock and returns a supported column type.
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 183627401))::text`;
   }
 }
