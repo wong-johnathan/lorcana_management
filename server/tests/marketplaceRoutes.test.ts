@@ -547,8 +547,10 @@ describe("marketplace create listing — skipIfAlreadyListed (REQ-BULK-9, AC-BUL
     expect(prismaMock.marketplaceListing.updateMany).not.toHaveBeenCalled();
     expect(prismaMock.marketplaceListing.upsert).not.toHaveBeenCalled();
     expect(prismaMock.inventoryEntry.update).not.toHaveBeenCalled();
-    // The row lock is still taken before the decision (design §8).
-    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1);
+    // Serialize the owner (including absent holdings) before taking the row lock.
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(prismaMock.$queryRaw.mock.calls[0][0].join("?")).toContain("pg_advisory_xact_lock");
+    expect(prismaMock.$queryRaw.mock.calls[1][0].join("?")).toContain("FOR UPDATE");
     // The predicate is keyed on hiddenAt only — no status filter (PI-1).
     expect(prismaMock.marketplaceListing.findMany).toHaveBeenCalledTimes(1);
     const where = prismaMock.marketplaceListing.findMany.mock.calls[0][0].where;
