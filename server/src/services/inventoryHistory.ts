@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Card, InventoryOperation, InventoryOperationItem, InventoryPreview, Prisma, PrismaClient } from "@prisma/client";
-import { lockInventoryUsers } from "./inventoryLocks.js";
+import { lockInventoryCards, lockInventoryUsers } from "./inventoryLocks.js";
 import { DEFAULT_INVENTORY_POLICY, resolveKeepCounts, type InventoryCounts as Counts } from "./inventoryPolicy.js";
 import { parseCount, validateRequestedCounts, type InventoryCountsInput } from "./inventoryVariants.js";
 
@@ -79,6 +79,7 @@ function reductionReason(items: Change[], committed: Commitments): string | null
   return null;
 }
 async function safeChanges(tx: Tx, userId: string, items: Change[], status = 409) {
+  await lockInventoryCards(tx, items.map((item) => item.cardId));
   for (const item of items) {
     const card = await tx.card.findUnique({ where: { id: item.cardId } });
     if (!card) throw new InventoryError(status, "An affected card no longer exists");
@@ -153,6 +154,8 @@ export function activityWhere(userId: string, query: Record<string, unknown>): P
 }
 async function snapshot(tx: Tx, userId: string, action: "TRIM" | "WIPE") {
   const currentRevision = await revision(tx, userId);
+  // Owner lock stabilizes membership; protect catalog finishes before reading them.
+  await tx.$queryRaw`SELECT c.id FROM "Card" c JOIN "InventoryEntry" e ON e."cardId" = c.id WHERE e."userId" = ${userId} ORDER BY c.id FOR SHARE OF c`;
   const entries = await tx.inventoryEntry.findMany({ where: { userId }, include: { card: true }, orderBy: { cardId: "asc" } });
   const policy = await tx.userInventoryPolicy.findUnique({ where: { userId } }) ?? DEFAULT_INVENTORY_POLICY;
   const overrides = await tx.cardRetentionOverride.findMany({ where: { userId }, orderBy: { cardId: "asc" } });
@@ -168,7 +171,15 @@ async function snapshot(tx: Tx, userId: string, action: "TRIM" | "WIPE") {
     policy: { keepNormalQuantity: policy.keepNormalQuantity, keepFoilQuantity: policy.keepFoilQuantity, keepHolofoilQuantity: policy.keepHolofoilQuantity },
     overrides: overrides.map((o) => ({ cardId: o.cardId, keepNormalQuantity: o.keepNormalQuantity, keepFoilQuantity: o.keepFoilQuantity, keepHolofoilQuantity: o.keepHolofoilQuantity })), committed,
   })).digest("hex");
-  return { currentRevision, payload, fingerprint, blockedReason: reductionReason(payload.items, committed) };
+  let blockedReason = reductionReason(payload.items, committed);
+  for (const [index, item] of all.entries()) {
+    try { validated(entries[index].card, item.after, 409); }
+    catch (err) {
+      if (!(err instanceof InventoryError)) throw err;
+      blockedReason ??= `${item.card.name}: ${err.message}`;
+    }
+  }
+  return { currentRevision, payload, fingerprint, blockedReason };
 }
 function previewDTO(preview: InventoryPreview, page: number, limit: number) {
   const payload = preview.payload as unknown as PreviewPayload;
@@ -190,7 +201,9 @@ export function inventoryHistory(db: PrismaClient) {
       return locked(userId, async (tx) => {
         const existing = await tx.inventoryEntry.findFirst({ where: type === "ADD" ? { userId, cardId: identity } : { userId, id: identity }, include: { card: { include: { prices: true } } } });
         if (type !== "ADD" && !existing) throw new InventoryError(404, "Inventory entry not found");
-        const card = type === "ADD" ? await tx.card.findUnique({ where: { id: identity } }) : existing!.card;
+        const cardId = type === "ADD" ? identity : existing!.cardId;
+        await lockInventoryCards(tx, [cardId]);
+        const card = await tx.card.findUnique({ where: { id: cardId } });
         if (!card) throw new InventoryError(404, "Card not found");
         const before = counts(existing);
         const after = type === "REMOVE" ? zeroCounts() : type === "UPDATE" ? { ...before, ...supplied } : { quantity: before.quantity + (supplied.quantity ?? 1), foilQuantity: before.foilQuantity + (supplied.foilQuantity ?? 0), holofoilQuantity: before.holofoilQuantity + (supplied.holofoilQuantity ?? 0) };

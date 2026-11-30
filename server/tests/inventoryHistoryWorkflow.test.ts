@@ -78,6 +78,43 @@ function fixture(entries = [holding()]) {
 beforeEach(() => { resetPrismaMock(); vi.spyOn(console, "error").mockImplementation(() => undefined); });
 
 describe("persisted preview/undo API composition (Prisma boundary fixture)", () => {
+  it("marks TRIM blocked when current finishes cannot retain the proposed foil counts", async () => {
+    const state = fixture();
+    state.entries[0].card.foilTypes = ["None"];
+    state.cards[0].foilTypes = ["None"];
+    const preview = (await call("post", "/previews").send({ action: "TRIM" }).expect(200)).body;
+    expect(preview.canExecute).toBe(false);
+    expect(preview.blockedReason).toMatch(/foil.*not available/i);
+    await call("post", `/previews/${preview.id}/commit`).send({}).expect(409);
+    expect(state.entries[0]).toMatchObject({ quantity: 5, foilQuantity: 2, holofoilQuantity: 1 });
+    expect(state.operations).toEqual([]);
+  });
+  it("reads owned-card finishes only after the preview's shared catalogue locks", async () => {
+    const state = fixture();
+    db.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => {
+      if (sql.join("?").includes("FOR SHARE")) {
+        state.entries[0].card.foilTypes = ["None"];
+        state.cards[0].foilTypes = ["None"];
+      }
+      return [];
+    });
+    const preview = (await call("post", "/previews").send({ action: "TRIM" }).expect(200)).body;
+    expect(preview.canExecute).toBe(false);
+    const share = db.$queryRaw.mock.calls.findIndex(([sql]: any) => sql.join("?").includes("FOR SHARE"));
+    expect(share).toBeGreaterThan(-1);
+    expect(db.$queryRaw.mock.invocationCallOrder[share]).toBeLessThan(db.inventoryEntry.findMany.mock.invocationCallOrder[0]);
+  });
+  it.each(["ADD", "UPDATE"] as const)("%s rereads catalogue metadata after acquiring the shared card lock", async (type) => {
+    const state = fixture();
+    db.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => {
+      if (sql.join("?").includes("FOR SHARE")) state.cards[0].foilTypes = ["None"];
+      return [];
+    });
+    if (type === "ADD") await call("post", "/").send({ cardId: "card", quantity: 0, foilQuantity: 1 }).expect(400);
+    else await call("patch", "/entry-card").send({ foilQuantity: 1 }).expect(400);
+    expect(state.operations).toEqual([]);
+    expect(state.revision).toBe(0);
+  });
   it("previews the full collection with stable paginated server-owned snapshots and expires at ten minutes", async () => {
     const state = fixture(Array.from({ length: 55 }, (_, n) => holding(`card-${String(n).padStart(2, "0")}`)));
     const now = Date.now(); vi.spyOn(Date, "now").mockReturnValue(now);

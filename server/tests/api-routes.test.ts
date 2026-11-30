@@ -1252,6 +1252,7 @@ describe("inventory routes", () => {
     await auth(request(app).patch("/api/inventory/entry_1").send({ quantity: "1" })).expect(400, { error: "Quantities must be non-negative integers" });
     prismaMock.inventoryEntry.findFirst.mockResolvedValueOnce(null);
     await auth(request(app).patch("/api/inventory/missing").send({ quantity: 1 })).expect(404, { error: "Inventory entry not found" });
+    prismaMock.card.findUnique.mockResolvedValueOnce(card({ foilTypes: ["None"] })).mockResolvedValue(card());
     prismaMock.inventoryEntry.findFirst.mockResolvedValueOnce(entry({ card: card({ foilTypes: ["None"] }) }));
     await auth(request(app).patch("/api/inventory/entry_1").send({ foilQuantity: 1 })).expect(400, { error: "Foil is not available for this card" });
     prismaMock.inventoryEntry.findFirst.mockResolvedValueOnce(entry());
@@ -1406,6 +1407,7 @@ describe("inventory routes", () => {
   });
 
   it("returns 500 for inventory route persistence failures", async () => {
+    prismaMock.card.findUnique.mockResolvedValue(card());
     prismaMock.inventoryEntry.findMany.mockRejectedValueOnce(new Error("db"));
     await auth(request(app).get("/api/inventory")).expect(500, { error: "Internal server error" });
     prismaMock.inventoryEntry.findMany.mockRejectedValueOnce(new Error("db"));

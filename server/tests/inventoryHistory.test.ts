@@ -66,6 +66,7 @@ describe("inventory history contract", () => {
     expect(res.body).toEqual({ operations: [], pagination: { page: 1, limit: 20, total: 0, totalPages: 0 }, recordingStartedAt: null, currentRevision: 0 });
   });
   it("rejects reduction below current marketplace commitments", async () => {
+    db.card.findUnique.mockResolvedValue(card);
     db.inventoryEntry.findFirst.mockResolvedValue(holding);
     db.marketplaceListing.findMany.mockResolvedValue([{ id: "listing", sellerId: "owner", cardId: "card", variant: "normal", quantity: 4, hiddenAt: null }]);
     const res = await call("patch", "/entry").send({ quantity: 3 });
