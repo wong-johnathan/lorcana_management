@@ -1,3 +1,4 @@
+import { DEEPSEEK_CHAT_URL, DEEPSEEK_FLASH_OPTIONS } from "./deepseek.js";
 
 const SEARXNG_URL = process.env.SEARXNG_URL || "http://searxng:8080";
 const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY || "";
@@ -377,14 +378,14 @@ DO NOT include prices for promo/challenge/enchanted variants unless this card IS
     throw new Error("DEEPSEEK_API_KEY not configured");
   }
 
-  const deepseekRes = await fetch("https://api.deepseek.com/v1/chat/completions", {
+  const deepseekRes = await fetch(DEEPSEEK_CHAT_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "Authorization": `Bearer ${DEEPSEEK_API_KEY}`,
     },
     body: JSON.stringify({
-      model: "deepseek-chat",
+      ...DEEPSEEK_FLASH_OPTIONS,
       messages: [
         {
           role: "system",

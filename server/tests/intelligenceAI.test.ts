@@ -47,7 +47,8 @@ describe("source-grounded intelligence",()=>{
   const f=vi.fn().mockResolvedValueOnce({ok:true,text:async()=>html("a.test")}).mockResolvedValueOnce({ok:true,text:async()=>html("b.test")}).mockResolvedValueOnce({ok:false}).mockResolvedValueOnce({ok:false}).mockResolvedValueOnce({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(raw)}}]})});
   vi.stubGlobal("fetch",f);
   const result=await generateResearch(requestCard);expect(result.status).toBe("COMPLETED");
-  const body=JSON.parse(f.mock.calls[4][1].body);expect(body.messages[0].content).toContain("untrusted data");expect(body.messages[1].content).toContain("1/204");
+  expect(f.mock.calls[4][0]).toBe("https://api.deepseek.com/chat/completions");
+  const body=JSON.parse(f.mock.calls[4][1].body);expect(body).toMatchObject({model:"deepseek-flash",thinking:{type:"disabled"},max_tokens:2400,response_format:{type:"json_object"}});expect(body.messages[0].content).toContain("untrusted data");expect(body.messages[1].content).toContain("1/204");
   f.mockReset();f.mockResolvedValueOnce({ok:true,text:async()=>html("a.test")}).mockResolvedValueOnce({ok:false}).mockResolvedValueOnce({ok:false}).mockResolvedValueOnce({ok:false}).mockResolvedValueOnce({ok:false,status:429});
   await expect(generateResearch(market)).rejects.toThrow(/429/);
  });
