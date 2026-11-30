@@ -12,7 +12,7 @@ export interface ResearchPayload {
  summary:Claim;positives:Claim[];risks:Claim[];catalysts:Claim[];
  sentiment:{score:number|null;confidence:string;samples:{source:string;rating:number;reason:string}[]};
  pillars:{key:string;label:string;weight:number;score:number|null;reason:string;sources:string[]}[];
- fundamentalScore:number|null;fundamentalCoverage:number;evidence:Evidence[];sourceUpdatedAt:string|null;generatedAt:string;technicalAtResearch?:Technical;confidence:string;
+ fundamentalScore:number|null;fundamentalCoverage:number;evidence:Evidence[];sourceUpdatedAt:string|null;generatedAt:string;technicalAtResearch?:Technical;model?:"deepseek-v4-pro"|"deepseek-flash";searchProvider?:"deepseek"|"searxng";confidence:string;
 }
 export interface ReportView {status:"NONE"|"PENDING"|"COMPLETED"|"UNAVAILABLE"|"FAILED"|"NOT_CONFIGURED";updatedAt:string|null;payload:ResearchPayload|null}
 export interface Opportunity {
