@@ -1,3 +1,4 @@
+import { getDisplayQuote } from "../utils/currency";
 import { useState, useEffect } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
@@ -169,6 +170,7 @@ export default function Layout() {
       </header>
 
       <main className="flex flex-1 flex-col overflow-auto pb-20 md:pb-4">
+        {getDisplayQuote() && <div className="bg-gray-900 px-3 py-1 text-xs text-gray-400">Market prices converted from USD · Frankfurter {getDisplayQuote()!.date} · {user && <Link className="text-amber-300" to="/collector">Change currency</Link>}. Price filters and exports remain in USD.</div>}
         <Outlet />
       </main>
 

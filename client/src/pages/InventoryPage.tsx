@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { inventory as inventoryApi, cards as cardsApi } from "../services/api";
 import type { Card, InventoryEntry, InventoryStats } from "../types";
 import CardDetail from "../components/CardDetail";
@@ -223,6 +223,7 @@ export default function InventoryPage() {
 
   return (
     <div>
+      <div className="px-3 pt-3"><Link to="/collector" className="inline-block rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-black">Collector workspace · Analytics, goals & bulk edit</Link></div>
       <InventoryTabs activeTab={activeTab} onTabChange={handleTabChange} showActivity />
       {error && <div role="alert" className="m-3 rounded border border-red-900 bg-red-950/40 p-3 text-red-300">{error}<button type="button" className="ml-3 underline" onClick={() => setError(null)}>Dismiss</button></div>}
 

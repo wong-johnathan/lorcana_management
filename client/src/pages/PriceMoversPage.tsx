@@ -1,9 +1,10 @@
+import { displayUsd } from "../utils/currency";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import CardDetail from "../components/CardDetail";
 import { cards as cardsApi } from "../services/api";
 import type { Card, PriceMoverField, PriceMoverType, PriceMoverWindow, PriceMoversResponse } from "../types";
-import { cardImageUrl } from "../utils/cardImages";
+import { cardImageUrl, fallbackCardImage } from "../utils/cardImages";
 import {
   MOVER_FIELD_OPTIONS as FIELDS,
   MOVER_PREMIUM_RARITIES as PREMIUM_RARITIES,
@@ -17,7 +18,7 @@ import {
 } from "../utils/priceMoverParams";
 
 function money(value: number): string {
-  return value < 0 ? `-$${Math.abs(value).toFixed(2)}` : `$${value.toFixed(2)}`;
+  return displayUsd(value);
 }
 
 function signedMoney(value: number): string {
@@ -112,8 +113,9 @@ export default function PriceMoversPage() {
         <p className="text-xs uppercase tracking-widest text-amber-400">TCGCSV market movement</p>
         <h1 className="text-2xl font-bold text-gray-100">Price Movers</h1>
         <p className="mt-1 text-sm text-gray-400">
-          Phase 1 global view: rank cards by movement between the latest completed snapshot and the selected historical window.
+          Global view: rank cards by movement between the latest completed snapshot and the selected historical window.
         </p>
+        {localStorage.getItem("token") && <Link className="inline-block mt-2 text-sm text-amber-300 hover:underline" to="/collector">View my collection movers →</Link>}
       </div>
 
       <section className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-4">
@@ -243,7 +245,7 @@ export default function PriceMoversPage() {
                   className="shrink-0 self-start rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
                 >
                   {item.card.imageUrl ? (
-                    <img src={cardImageUrl(item.card)} alt={item.card.name} className="h-24 w-16 rounded object-cover" />
+                    <img src={cardImageUrl(item.card)} onError={e => fallbackCardImage(e, item.card)} alt={item.card.name} className="h-24 w-16 rounded object-cover" />
                   ) : (
                     <div className="h-24 w-16 rounded bg-gray-800" />
                   )}

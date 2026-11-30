@@ -181,6 +181,37 @@ async function snapshot(tx: Tx, userId: string, action: "TRIM" | "WIPE") {
   }
   return { currentRevision, payload, fingerprint, blockedReason };
 }
+async function editSnapshot(tx: Tx, userId: string, input: unknown) {
+  if (!Array.isArray(input) || input.length > 500) throw new InventoryError(400, "Choose 1–500 cards per bulk edit");
+  const seen = new Set<string>();
+  const requested = input.map((row) => {
+    if (!row || typeof row.cardId !== "string" || !row.cardId || seen.has(row.cardId)) throw new InventoryError(400, "Invalid or duplicate card ID");
+    seen.add(row.cardId);
+    const read = (value: unknown): Counts => {
+      if (!value || typeof value !== "object") throw new InventoryError(400, "Missing quantities");
+      try {
+        const v = value as Record<string, unknown>;
+        if (keys.some(k => v[k] === undefined)) throw new Error("All three quantities are required");
+        return { quantity: parseCount(v.quantity), foilQuantity: parseCount(v.foilQuantity), holofoilQuantity: parseCount(v.holofoilQuantity) };
+      } catch (err) { throw new InventoryError(400, (err as Error).message); }
+    };
+    return { cardId: row.cardId as string, before: read(row.before), after: read(row.after) };
+  });
+  await lockInventoryCards(tx, requested.map(row => row.cardId));
+  const items: Change[] = [];
+  for (const row of requested) {
+    const card = await tx.card.findUnique({ where: { id: row.cardId } });
+    if (!card) throw new InventoryError(404, "Card not found");
+    const entry = await tx.inventoryEntry.findFirst({ where: { userId, cardId: row.cardId } });
+    if (!equal(counts(entry), row.before)) throw new InventoryError(409, "Inventory changed. Reload the editor before reviewing again.");
+    validated(card, row.after);
+    if (!equal(row.before, row.after)) items.push(changeFor(card, row.before, row.after));
+  }
+  const currentRevision = await revision(tx, userId);
+  const beforeTotals = totals(items, "before"), afterTotals = totals(items, "after");
+  return { currentRevision, payload: { items, beforeTotals, afterTotals, removedCounts: difference(beforeTotals, afterTotals) },
+    fingerprint: "EDIT", blockedReason: reductionReason(items, await commitments(tx, userId)) };
+}
 function previewDTO(preview: InventoryPreview, page: number, limit: number) {
   const payload = preview.payload as unknown as PreviewPayload;
   const expired = preview.expiresAt.getTime() <= Date.now();
@@ -258,10 +289,10 @@ export function inventoryHistory(db: PrismaClient) {
         return { operation: await summary(tx, userId, operation, operation.revision), replayed: false };
       });
     },
-    async createPreview(userId: string, action: unknown) {
-      if (action !== "TRIM" && action !== "WIPE") throw new InventoryError(400, "Invalid preview action");
+    async createPreview(userId: string, action: unknown, edits?: unknown) {
+      if (action !== "TRIM" && action !== "WIPE" && action !== "EDIT") throw new InventoryError(400, "Invalid preview action");
       return locked(userId, async (tx) => {
-        const state = await snapshot(tx, userId, action);
+        const state = action === "EDIT" ? await editSnapshot(tx, userId, edits) : await snapshot(tx, userId, action);
         const preview = await tx.inventoryPreview.create({ data: { userId, action, inventoryRevision: state.currentRevision, fingerprint: state.fingerprint, payload: state.payload as unknown as Prisma.InputJsonValue, blockedReason: state.blockedReason, expiresAt: new Date(Date.now() + 600000), committedAt: null, committedOperationId: null } });
         return previewDTO(preview, 1, 50);
       });
@@ -278,14 +309,14 @@ export function inventoryHistory(db: PrismaClient) {
         if (!preview) throw new InventoryError(404, "Preview not found");
         const payload = preview.payload as unknown as PreviewPayload;
         if (preview.committedAt) return { operation: preview.operation ? await summary(tx, userId, preview.operation, await revision(tx, userId)) : null, replayed: true, changedCards: payload.items.length, removedCounts: payload.removedCounts };
-        const state = await snapshot(tx, userId, preview.action as "TRIM" | "WIPE");
+        const state = preview.action === "EDIT" ? await editSnapshot(tx, userId, payload.items) : await snapshot(tx, userId, preview.action as "TRIM" | "WIPE");
         if (preview.fingerprint !== state.fingerprint || preview.inventoryRevision !== state.currentRevision) throw new InventoryError(409, "Inventory, keep policy, or marketplace commitments changed. Refresh and review a new preview.");
         if (state.blockedReason || preview.blockedReason) throw new InventoryError(409, state.blockedReason ?? preview.blockedReason!);
         await safeChanges(tx, userId, payload.items);
         // Check after all awaited validation, at the mutation decision, not request start.
         if (preview.expiresAt.getTime() <= Date.now()) throw new InventoryError(409, "Preview expired. Refresh and review a new preview.");
         await applyChanges(tx, userId, payload.items);
-        const operation = await recordInventoryOperation(tx, userId, preview.action, "MANUAL", payload.items);
+        const operation = await recordInventoryOperation(tx, userId, preview.action === "EDIT" ? "UPDATE" : preview.action, "MANUAL", payload.items);
         await tx.inventoryPreview.update({ where: { id }, data: { committedAt: new Date(), committedOperationId: operation?.id ?? null } });
         return { operation: operation ? await summary(tx, userId, operation, operation.revision) : null, replayed: false, changedCards: payload.items.length, removedCounts: payload.removedCounts };
       });

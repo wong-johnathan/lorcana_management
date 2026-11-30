@@ -1,3 +1,4 @@
+import { displayUsd } from "../utils/currency";
 import { useEffect, useMemo, useState } from "react";
 import { cards as cardsApi } from "../services/api";
 import type { CardPriceHistory } from "../types";
@@ -43,7 +44,7 @@ interface CardPriceHistoryChartProps {
 
 function money(value: number | null | undefined): string {
   if (value == null) return "—";
-  return value < 0 ? `-$${Math.abs(value).toFixed(2)}` : `$${value.toFixed(2)}`;
+  return displayUsd(value);
 }
 
 function changeText(summary: CardPriceHistory["summary"]): string {

@@ -1,3 +1,4 @@
+import type { InventoryCountSet } from "../types";
 import type {
   AuthResponse,
   AuthConfig,
@@ -152,8 +153,8 @@ export const inventory = {
     request<InventoryActivityDetail>(`/inventory/activity/${encodeURIComponent(id)}?${inventoryQuery({ page, limit })}`),
   undo: (id: string) => request<{ operation: InventoryOperation; replayed: boolean }>(
     `/inventory/activity/${encodeURIComponent(id)}/undo`, { method: "POST", body: "{}" }),
-  createPreview: (action: InventoryBulkAction) => request<InventoryPreview>(
-    "/inventory/previews", { method: "POST", body: JSON.stringify({ action }) }),
+  createPreview: (action: InventoryBulkAction, edits?: { cardId: string; before: InventoryCountSet; after: InventoryCountSet }[]) => request<InventoryPreview>(
+    "/inventory/previews", { method: "POST", body: JSON.stringify({ action, edits }) }),
   preview: (id: string, page = 1, limit = 50) => request<InventoryPreview>(
     `/inventory/previews/${encodeURIComponent(id)}?${inventoryQuery({ page, limit })}`),
   commitPreview: (id: string) => request<InventoryPreviewCommit>(
@@ -506,4 +507,16 @@ export const marketplace = {
   /** DELETE /marketplace/listings/:id (AC-8.3 / D9). */
   deleteListing: (id: string) =>
     request<void>(`/marketplace/listings/${id}`, { method: "DELETE" }),
+};
+
+export const collector = {
+  data: () => request<import("../types/collector").CollectorData>("/collector"),
+  health: () => request<{ missingImages: number; uncachedImages: number; missingPrices: number; supplementalPromos: number }>("/collector/data-health"),
+  history: () => request<import("../types/collector").CollectorHistory>("/collector/history"),
+  rates: () => request<import("../types/collector").CollectorRates>("/collector/rates"),
+  savePlan: (plan: import("../types/collector").CollectorPlan) => request<import("../types/collector").CollectorPlan>(
+    `/collector/plans/${encodeURIComponent(plan.cardId)}/${plan.variant}`, { method: "PUT", body: JSON.stringify(plan) }),
+  addLedger: (entry: Omit<import("../types/collector").CollectorLedger, "id">) => request<import("../types/collector").CollectorLedger>(
+    "/collector/ledger", { method: "POST", body: JSON.stringify(entry) }),
+  deleteLedger: (id: string) => request<void>(`/collector/ledger/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };

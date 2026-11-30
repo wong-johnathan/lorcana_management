@@ -7,7 +7,7 @@ import {
   type InventoryCounts,
   totalInventoryCount,
 } from "../utils/cardVariants";
-import { cardImageUrl } from "../utils/cardImages";
+import { cardImageUrl, fallbackCardImage } from "../utils/cardImages";
 import CardPriceTable from "./CardPriceTable";
 import CardPriceHistoryChart from "./CardPriceHistoryChart";
 import MarketplaceLink from "./MarketplaceLink";
@@ -85,7 +85,7 @@ export default function CardDetail({
           <div className="md:w-1/2">
             {card.imageUrl ? (
               <img
-                src={cardImageUrl(card)}
+                src={cardImageUrl(card)} onError={e => fallbackCardImage(e, card)}
                 alt={card.name}
                 className="w-full rounded-lg"
               />
@@ -163,6 +163,7 @@ export default function CardDetail({
               </div>
             )}
 
+            {onAdd && <a href={`/collector?section=wishlist%20%26%20costs&card=${encodeURIComponent(card.id)}`} className="block text-sm text-amber-300 hover:underline">Wishlist, goals & purchase cost →</a>}
             {onAdd && (
               <div className="space-y-2">
                 <div className="flex flex-wrap gap-3">

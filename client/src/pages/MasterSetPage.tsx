@@ -1,3 +1,4 @@
+import { displayUsd } from "../utils/currency";
 import { useEffect, useMemo, useState } from "react";
 import { cards as cardsApi } from "../services/api";
 import type { Card, FilterOptions, MasterSetEstimate, MasterSetPriceField } from "../types";
@@ -18,7 +19,7 @@ const VARIANT_ALIASES: Record<string, string[]> = {
 };
 
 function currency(value: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
+  return displayUsd(value, true);
 }
 
 function sortRarities(rarities: string[]): string[] {
@@ -337,6 +338,7 @@ export default function MasterSetPage() {
         <p className="text-sm text-gray-400 mt-1">
           Estimate the cost of a full set by rarity, printing, and TCGPlayer price basis.
         </p>
+        {localStorage.getItem("token") && <a className="inline-block mt-2 text-sm text-amber-300 hover:underline" href="/collector?section=completion">Track my completion and missing cards →</a>}
       </div>
 
       <section className="bg-gray-900 border border-gray-800 rounded-xl p-4 space-y-5">
