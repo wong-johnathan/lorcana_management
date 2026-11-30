@@ -3,19 +3,20 @@ import request from "supertest";
 import express from "express";
 import { prismaMock as db,resetPrismaMock } from "./prismaMock";
 const mocks=vi.hoisted(()=>({overview:vi.fn(),screen:vi.fn(),search:vi.fn(),card:vi.fn(),refreshCard:vi.fn(),refreshMarket:vi.fn(),advisor:vi.fn()}));
-vi.mock("../src/services/intelligenceService.js",async(importOriginal)=>{const actual=await importOriginal<typeof import("../src/services/intelligenceService.js")>();return {...actual,intelligenceService:mocks};});
+const bulk=vi.hoisted(()=>({status:vi.fn(),start:vi.fn(),control:vi.fn()}));
+vi.mock("../src/services/intelligenceService.js",async(importOriginal)=>{const actual=await importOriginal<typeof import("../src/services/intelligenceService.js")>();return {...actual,intelligenceService:{...mocks,bulk}};});
 import { intelligenceRouter } from "../src/routes/intelligence.js";
 import { IntelligenceError } from "../src/services/intelligenceService.js";
 import { signToken } from "../src/middleware/auth.js";
 const app=express().use(express.json()).use("/api/intelligence",intelligenceRouter);
 const token=signToken({userId:"actual-user",username:"collector"});
 const call=(method:"get"|"post",path:string)=>request(app)[method]("/api/intelligence"+path).set("Authorization","Bearer "+token);
-beforeEach(()=>{resetPrismaMock();db.user.findUnique.mockResolvedValue({id:"actual-user",disabledAt:null});for(const m of Object.values(mocks))m.mockReset().mockResolvedValue({ok:true});vi.spyOn(console,"error").mockImplementation(()=>{});});
+beforeEach(()=>{resetPrismaMock();db.user.findUnique.mockResolvedValue({id:"actual-user",disabledAt:null});for(const m of Object.values({...mocks,...bulk}))m.mockReset().mockResolvedValue({ok:true});vi.spyOn(console,"error").mockImplementation(()=>{});});
 afterEach(()=>vi.unstubAllEnvs());
 describe("authenticated-only market intelligence routes",()=>{
  it("blocks unauthenticated access to every read and generation endpoint before data work",async()=>{
-  for(const path of ["/overview","/opportunities","/cards","/cards/card1?variant=normal"])await request(app).get("/api/intelligence"+path).expect(401);
-  for(const path of ["/briefing/research","/cards/card1/research","/advisor"])await request(app).post("/api/intelligence"+path).send({}).expect(401);
+  for(const path of ["/overview","/opportunities","/cards","/cards/card1?variant=normal","/bulk"])await request(app).get("/api/intelligence"+path).expect(401);
+  for(const path of ["/briefing/research","/cards/card1/research","/advisor","/bulk/start","/bulk/pause","/bulk/resume","/bulk/cancel"])await request(app).post("/api/intelligence"+path).send({}).expect(401);
   await request(app).get("/api/intelligence/overview").set("Authorization","Bearer bad").expect(401);
   expect(db.user.findUnique).not.toHaveBeenCalled();expect(mocks.overview).not.toHaveBeenCalled();expect(mocks.advisor).not.toHaveBeenCalled();
  });
@@ -40,6 +41,25 @@ describe("authenticated-only market intelligence routes",()=>{
   await call("post","/advisor").send({userId:"other",budget:123.45,objective:"wishlist",targets:{quantity:4,foilQuantity:1,holofoilQuantity:0}}).expect(200);
   expect(mocks.advisor).toHaveBeenCalledWith("actual-user",123.45,"wishlist",{quantity:4,foilQuantity:1,holofoilQuantity:0});
   await call("post","/advisor").send({}).expect(200);
+ });
+ it("exposes bulk controls only to current database or configured operators",async()=>{
+  db.user.findUnique.mockResolvedValue({id:"actual-user",username:"collector",isOperator:false,disabledAt:null});
+  await call("get","/overview").expect(200,{ok:true,isOperator:false});
+  await call("get","/bulk").expect(403);
+  for(const path of ["/start","/pause","/resume","/cancel"])await call("post","/bulk"+path).send({generation:"current"}).expect(403);
+  expect(bulk.start).not.toHaveBeenCalled();expect(bulk.control).not.toHaveBeenCalled();
+  vi.stubEnv("OPERATOR_USERNAMES"," collector ");
+  await call("get","/overview").expect(200,{ok:true,isOperator:true});
+  await call("get","/bulk").expect(200);await call("post","/bulk/start").send({}).expect(202);
+  for(const action of ["pause","resume","cancel"])await call("post","/bulk/"+action).send({generation:"current"}).expect(200);
+  expect(bulk.control).toHaveBeenLastCalledWith("current","cancel");
+  await call("post","/bulk/bogus").send({generation:"current"}).expect(400);
+  await call("post","/bulk/pause").send({}).expect(400);
+  await call("post","/bulk/pause").send({generation:1}).expect(400);
+  vi.stubEnv("OPERATOR_USERNAMES","");db.user.findUnique.mockResolvedValue({id:"actual-user",username:"collector",isOperator:true,disabledAt:null});
+  await call("get","/bulk").expect(200);
+  db.user.findUnique.mockResolvedValue({id:"actual-user",username:"collector",isOperator:true,disabledAt:new Date()});
+  await call("post","/bulk/start").send({}).expect(403);
  });
  it("validates query and budget inputs and surfaces domain errors without leaking details",async()=>{
   for(const q of ["category=invalid","minPrice=NaN","minPrice=10&maxPrice=2","page=0","page=1.5","search="+("x".repeat(161)),"minPrice=", "search=a&search=b"])await call("get","/opportunities?"+q).expect(400);

@@ -26,6 +26,12 @@ cron.schedule("0 21 * * *", () => {
 // Catch up after a delayed price sync. Reports are keyed by completed source build.
 cron.schedule("0 22 * * *", () => { intelligenceService.daily().catch(err => console.error("Market briefing catch-up failed", err)); }, { timezone: "UTC" });
 
+// Durable manual bulk research resumes independently of the price-sync job.
+// A paused/cancelled queue never starts automatically; expired leases recover
+// after a container restart and temporary provider contention is retried.
+void intelligenceService.bulk.kick();
+cron.schedule("* * * * *", () => { void intelligenceService.bulk.kick(); });
+
 // REQ-17: auto-complete marketplace transactions that stayed unconfirmed for
 // 30 days. Catch-up on startup so a server outage self-heals on boot; then sweep
 // hourly. autoTransferDue is idempotent and logs per-item failures internally.

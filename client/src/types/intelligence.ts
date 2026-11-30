@@ -22,7 +22,7 @@ export interface Opportunity {
 export interface Overview {
  asOf:string|null;priced:number;catalogPrintings:number;regime:string;windows:PriceWindow[];index:{date:string;index:number;compared:number}[];
  strongestSets:{name:string;change:number;compared:number}[];strongestRarities:{name:string;change:number;compared:number}[];
- report:ReportView;previous:{key:string;report:ReportView}[];top:Opportunity[];aiConfigured:boolean;
+ report:ReportView;previous:{key:string;report:ReportView}[];top:Opportunity[];aiConfigured:boolean;isOperator:boolean;
 }
 export interface OpportunityPage{asOf:string|null;items:Opportunity[];total:number;page:number;limit:number;rarities:string[]}
 export interface CardResearch {
@@ -37,3 +37,12 @@ export interface AdvisorResult {
  spent:number;remaining:number;pricedCopies:number;unpricedCopies:number;concentration:{name:string;value:number;share:number}[];
  wishlistAtTarget:AdvisorCard[];surplus:AdvisorCard[];risk:AdvisorCard[];
 }
+
+export type BulkAction = "pause" | "resume" | "cancel";
+export interface BulkResearchJob {
+ generation:string; status:"RUNNING"|"PAUSED"|"COMPLETED"|"CANCELLED";
+ total:number; processed:number; completed:number; skipped:number; failed:number; unavailable:number;
+ sourceUpdatedAt:string|null; startedAt:string|null; finishedAt:string|null; message:string|null;
+ current:{cardId:string;variant:InventoryVariant;label:string}|null;
+}
+export interface BulkResearchStatus {configured:boolean;job:BulkResearchJob|null}

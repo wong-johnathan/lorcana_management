@@ -1,7 +1,8 @@
 import { afterEach,beforeEach,describe,it,expect,vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { createIntelligenceService } from "../src/services/intelligenceService.js";
-import { unavailableResearch, type ResearchRequest } from "../src/services/intelligenceAI.js";
+import { unavailableResearch, type generateResearch, type ResearchRequest } from "../src/services/intelligenceAI.js";
+import { mockBulkJobs } from "./bulkJobMock";
 import { prismaMock as db,resetPrismaMock } from "./prismaMock";
 import { DAY_MS, INTELLIGENCE_RARITIES, type IntelCard } from "../src/services/intelligenceMetrics.js";
 const asOf=new Date("2026-11-30T00:00:00Z");
@@ -22,7 +23,7 @@ function fixture(catalog=cards){
  db.inventoryEntry.findMany.mockResolvedValue([{cardId:"card0",quantity:1,foilQuantity:0,holofoilQuantity:0}]);
  db.collectorPlan.findMany.mockResolvedValue([{cardId:"card0",variant:"normal",desired:3,targetUsd:30,priority:"High",goal:2}]);
  db.userInventoryPolicy.findUnique.mockResolvedValue(null);db.cardRetentionOverride.findMany.mockResolvedValue([]);
- const generate=vi.fn(async(req:ResearchRequest)=>({status:"COMPLETED" as const,payload:{...unavailableResearch(req),summary:{text:"Source-cited summary",sources:[]},confidence:"Low" as const}}));
+ const generate=vi.fn(async(req:ResearchRequest):ReturnType<typeof generateResearch>=>({status:"COMPLETED",payload:{...unavailableResearch(req),summary:{text:"Source-cited summary",sources:[]},confidence:"Low" as const}}));
  const service=createIntelligenceService(db as unknown as PrismaClient,{generate,configured:()=>true});
  return {service,reports,generate};
 }
@@ -77,6 +78,26 @@ describe("market intelligence service",()=>{
   expect(generate.mock.calls.map(([req])=>req.kind==="MARKET"?req.kind:req.card.rarity)).toEqual(["MARKET",...INTELLIGENCE_RARITIES]);
   await service.refreshCard("unpriced","normal","user");await service.waitForJobs();
   expect(generate.mock.calls.at(-1)?.[0]).toMatchObject({kind:"CARD",card:{id:"unpriced"}});
+ });
+ it("bulk research includes unpriced premium finishes, skips completed reports, and ignores the scheduled cap",async()=>{
+  const catalog=[{...cards[0],rarity:"Iconic",foilTypes:["None","Lava"]},{...cards[1],rarity:"Promo",tcgPlayerId:null,foilTypes:["Lava"]},{...cards[2],rarity:"Legendary"}];
+  const {service,generate,reports}=fixture(catalog);mockBulkJobs();
+  vi.stubEnv("INTELLIGENCE_DAILY_CARDS","0");
+  await service.refreshCard("card0","normal","user");await service.waitForJobs();
+  generate.mockResolvedValueOnce({status:"UNAVAILABLE",payload:unavailableResearch({kind:"CARD",card:catalog[0],variant:"holofoil",technical:(await service.card("card0","holofoil")).technical,sourceUpdatedAt:asOf.toISOString()})});
+  await service.bulk.start();await service.bulk.kick();
+  expect(await service.bulk.status()).toMatchObject({job:{status:"COMPLETED",total:3,processed:3,skipped:1,completed:1,unavailable:1}});
+  expect(generate.mock.calls.map(([r])=>r.kind==="CARD"?[r.card.id,r.variant]:null)).toEqual([["card0","normal"],["card0","holofoil"],["card1","holofoil"]]);
+  expect(reports.get("CARD:32:card1:holofoil").status).toBe("COMPLETED");
+  expect(reports.has("CARD:32:card2:normal")).toBe(false);
+ });
+ it("bulk waits for an orphaned pending report and retries that same printing after cooldown",async()=>{
+  const {service,generate,reports}=fixture([cards[0]]);mockBulkJobs();
+  const key="CARD:32:card0:normal";reports.set(key,{key,kind:"CARD",status:"PENDING",runId:32,cardId:"card0",variant:"normal",payload:null,updatedAt:new Date()});
+  await service.bulk.start();await service.bulk.kick();
+  expect(generate).not.toHaveBeenCalled();expect((await service.bulk.status()).job).toMatchObject({status:"RUNNING",processed:0});
+  reports.get(key).updatedAt=new Date(Date.now()-16*60_000);
+  await service.bulk.kick();expect(generate).toHaveBeenCalledTimes(1);expect((await service.bulk.status()).job).toMatchObject({status:"COMPLETED",completed:1});
  });
  it("stores exact printing reports and reuses shared completed research",async()=>{
   const {service,generate,reports}=fixture();
