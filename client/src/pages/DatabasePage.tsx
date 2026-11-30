@@ -378,30 +378,33 @@ export default function DatabasePage() {
   const handleQuantityChange = async (
     card: Card,
     variant: InventoryVariant,
-    delta: 1 | -1
+    delta: 1 | -1,
+    absoluteCount?: number
   ) => {
     setCardQuantityUpdating(card.id, true);
     try {
-      if (delta === 1) {
+      const current = inventoryMap.get(card.id);
+      if ((absoluteCount === undefined && delta === 1) ||
+          (!current && absoluteCount !== undefined && absoluteCount > 0)) {
+        const amount = absoluteCount ?? 1;
         const entry = await inventoryApi.add(
           card.id,
-          variant === "normal" ? 1 : 0,
-          variant === "foil" ? 1 : 0,
-          variant === "holofoil" ? 1 : 0
+          variant === "normal" ? amount : 0,
+          variant === "foil" ? amount : 0,
+          variant === "holofoil" ? amount : 0
         );
         upsertInventoryMapEntry(entry);
         return;
       }
 
-      const current = inventoryMap.get(card.id);
       if (!current) return;
 
       const nextQuantity =
-        variant === "normal" ? Math.max(0, current.quantity - 1) : current.quantity;
+        variant === "normal" ? (absoluteCount ?? Math.max(0, current.quantity - 1)) : current.quantity;
       const nextFoilQuantity =
-        variant === "foil" ? Math.max(0, current.foilQuantity - 1) : current.foilQuantity;
+        variant === "foil" ? (absoluteCount ?? Math.max(0, current.foilQuantity - 1)) : current.foilQuantity;
       const nextHolofoilQuantity =
-        variant === "holofoil" ? Math.max(0, current.holofoilQuantity - 1) : current.holofoilQuantity;
+        variant === "holofoil" ? (absoluteCount ?? Math.max(0, current.holofoilQuantity - 1)) : current.holofoilQuantity;
 
       if (
         nextQuantity === current.quantity &&
@@ -595,6 +598,7 @@ export default function DatabasePage() {
             ownedCardIds={user ? ownedCardIds : undefined}
             ownedQuantities={user ? ownedQuantities : undefined}
             onQuantityChange={user ? handleQuantityChange : undefined}
+            onQuantitySet={user ? (card, variant, count) => handleQuantityChange(card, variant, 1, count) : undefined}
             updatingQuantityKeys={updatingQuantityKeys}
             priceContext={priceContext}
           />
