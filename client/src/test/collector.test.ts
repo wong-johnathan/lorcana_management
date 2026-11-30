@@ -6,7 +6,7 @@ import { collector, inventory } from "../services/api";
 import type { CollectorCard, CollectorData } from "../types/collector";
 const card:CollectorCard={id:"a",name:"Mickey",subtitle:"Detective",cardNumber:"1/204",setName:"Set",setCode:"1",rarity:"Rare",foilTypes:["None","Silver"],imageUrl:"https://example.test/a.jpg",imageObjectKey:null,prices:[{variant:"Normal",marketPrice:3},{variant:"Cold Foil",marketPrice:5}]};
 const holo:CollectorCard={...card,id:"b",cardNumber:"2/204",foilTypes:["Lava"],prices:[{variant:"Cold Foil",marketPrice:12}]};
-const data:CollectorData={cards:[card,holo],entries:[{cardId:"a",quantity:5,foilQuantity:2,holofoilQuantity:0},{cardId:"b",quantity:0,foilQuantity:0,holofoilQuantity:1}],plans:[{...emptyPlan("a","normal"),goal:6,averageCostUsd:1,desired:7}],ledger:[],policy:null,overrides:[{cardId:"a",keepNormalQuantity:2,keepFoilQuantity:null,keepHolofoilQuantity:null}]};
+const data:CollectorData={isOperator:false,cards:[card,holo],entries:[{cardId:"a",quantity:5,foilQuantity:2,holofoilQuantity:0},{cardId:"b",quantity:0,foilQuantity:0,holofoilQuantity:1}],plans:[{...emptyPlan("a","normal"),goal:6,averageCostUsd:1,desired:7}],ledger:[],policy:null,overrides:[{cardId:"a",keepNormalQuantity:2,keepFoilQuantity:null,keepHolofoilQuantity:null}]};
 describe("collector calculations",()=>{
  it("calculates variant-specific targets, cost basis, value and surplus",()=>{
   const r=computeCollection(data,{quantity:1,foilQuantity:3,holofoilQuantity:2});

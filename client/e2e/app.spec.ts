@@ -417,7 +417,7 @@ test("collector workspace previews inventory edits and tracks completion on mobi
   let staged = before;
   let commits = 0;
   await page.route("**/api/collector", route => route.fulfill({ json: {
-    cards: [{...card, imageObjectKey:null}], entries: [{ cardId: card.id, ...counts }], plans: [], ledger: [], policy: null, overrides: [],
+    isOperator: false, cards: [{...card, imageObjectKey:null}], entries: [{ cardId: card.id, ...counts }], plans: [], ledger: [], policy: null, overrides: [],
   } }));
   await page.route("**/api/collector/history", route => route.fulfill({ json: { points: [], movers: [], comparison: null, changes: [] } }));
   await page.route("**/api/collector/rates", route => route.fulfill({ json: { date: new Date().toISOString().slice(0,10), rates: { USD:1, SGD:1.3 }, stale: false } }));
@@ -434,6 +434,7 @@ test("collector workspace previews inventory edits and tracks completion on mobi
   });
   await page.goto("/collector");
   await expect(page.getByRole("heading",{name:"Collector workspace"})).toBeVisible();
+  await expect(page.getByText("Catalog health (operator)")).toHaveCount(0);
   await page.getByLabel("Display currency").selectOption("SGD");
   await expect(page.getByText(/SGD.*5.20/).first()).toBeVisible();
   await page.getByRole("button",{name:"Completion",exact:true}).click();

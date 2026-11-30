@@ -1,7 +1,7 @@
 import { Router, Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
-import { signToken, authenticateToken, type AuthRequest } from "../middleware/auth.js";
+import { signToken, authenticateToken, isConfiguredOperatorUsername, type AuthRequest } from "../middleware/auth.js";
 import { verifyGoogleCredential } from "../services/googleAuth.js";
 import { deleteProfileImage } from "../services/objectStorage.js";
 
@@ -37,10 +37,13 @@ function usernameBaseFromGoogle(email: string, _name: string | null): string {
 async function uniqueUsername(base: string): Promise<string> {
   for (let suffix = 0; suffix < 1000; suffix += 1) {
     const candidate = suffix === 0 ? base : `${base}${suffix}`;
+    if (isConfiguredOperatorUsername(candidate)) continue;
     const existing = await prisma.user.findUnique({ where: { username: candidate } });
     if (!existing) return candidate;
   }
-  return `${base}${Date.now()}`;
+  let candidate = `${base}${Date.now()}`;
+  while (isConfiguredOperatorUsername(candidate)) candidate += "0";
+  return candidate;
 }
 
 authRouter.get("/config", (_req: Request, res: Response) => {
@@ -72,6 +75,12 @@ authRouter.post("/register", async (req: Request, res: Response) => {
     }
 
     const usernameLower = username.toLowerCase();
+    // The allowlist is for established accounts. Public registration must
+    // not let someone claim a vacant operator username.
+    if (isConfiguredOperatorUsername(usernameLower)) {
+      res.status(409).json({ error: "Username already taken" });
+      return;
+    }
     const existing = await prisma.user.findUnique({ where: { username: usernameLower } });
     if (existing) {
       res.status(409).json({ error: "Username already taken" });

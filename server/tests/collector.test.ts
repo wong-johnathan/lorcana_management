@@ -1,6 +1,6 @@
 import express from "express";
 import request from "supertest";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { collectorRouter } from "../src/routes/collector.js";
 import { signToken } from "../src/middleware/auth.js";
 import { prismaMock as db, resetPrismaMock } from "./prismaMock";
@@ -10,11 +10,12 @@ const call = (method: "get"|"put"|"post"|"delete", path: string) => request(app)
 const plan = { goal: 2, desired: 4, targetUsd: 3.5, priority: "High", averageCostUsd: 2 };
 const ledger = { cardId: "card", variant: "normal", kind: "SELL", quantity: 2, unitUsd: 5, unitCostUsd: 2, occurredAt: "2025-01-01", note: "" };
 beforeEach(()=> { resetPrismaMock(); vi.unstubAllGlobals(); vi.spyOn(console,"error").mockImplementation(()=>{}); });
+afterEach(() => vi.unstubAllEnvs());
 describe("collector private workspace",()=>{
   it("loads only the caller's inventory, plans and ledger",async()=>{
     db.card.findMany.mockResolvedValue([]); db.inventoryEntry.findMany.mockResolvedValue([]); db.collectorPlan.findMany.mockResolvedValue([]); db.collectorLedger.findMany.mockResolvedValue([]); db.userInventoryPolicy.findUnique.mockResolvedValue(null); db.cardRetentionOverride.findMany.mockResolvedValue([]);
     await request(app).get("/collector").expect(401);
-    await call("get","").expect(200,{cards:[],entries:[],plans:[],ledger:[],policy:null,overrides:[]});
+    await call("get","").expect(200,{cards:[],entries:[],plans:[],ledger:[],policy:null,overrides:[],isOperator:false});
     expect(db.collectorPlan.findMany).toHaveBeenCalledWith({where:{userId:"owner"}});
     db.card.findMany.mockRejectedValue(new Error("down"));
     await call("get","").expect(500);
@@ -67,6 +68,36 @@ describe("collector private workspace",()=>{
     db.user.findUnique.mockResolvedValue({isOperator:true});
     db.card.count.mockResolvedValueOnce(1).mockResolvedValueOnce(2).mockResolvedValueOnce(3).mockResolvedValueOnce(67);
     await call("get","/data-health").expect(200,{missingImages:1,uncachedImages:2,missingPrices:3,supplementalPromos:67});
+  });
+  it("uses current database username for configured operators and revokes environment-only access", async()=>{
+    vi.stubEnv("OPERATOR_USERNAMES", " , OWNER , second, ");
+    db.user.findUnique.mockResolvedValue({username:"owner",isOperator:false,disabledAt:null});
+    db.card.findMany.mockResolvedValue([]); db.inventoryEntry.findMany.mockResolvedValue([]);
+    db.collectorPlan.findMany.mockResolvedValue([]); db.collectorLedger.findMany.mockResolvedValue([]);
+    db.userInventoryPolicy.findUnique.mockResolvedValue(null); db.cardRetentionOverride.findMany.mockResolvedValue([]);
+    db.card.count.mockResolvedValue(0);
+    expect((await call("get","").expect(200)).body.isOperator).toBe(true);
+    await call("get","/data-health").expect(200);
+    expect(db.user.findUnique).toHaveBeenCalledWith({where:{id:"owner"},select:{username:true,isOperator:true,disabledAt:true}});
+    // A stale JWT name must not grant access to a different database account.
+    db.user.findUnique.mockResolvedValue({username:"owner-other",isOperator:false,disabledAt:null});
+    expect((await call("get","").expect(200)).body.isOperator).toBe(false);
+    await call("get","/data-health").expect(403);
+    db.user.findUnique.mockResolvedValue({username:"second",isOperator:false,disabledAt:null});
+    await call("get","/data-health").expect(200);
+    vi.stubEnv("OPERATOR_USERNAMES","");
+    expect((await call("get","").expect(200)).body.isOperator).toBe(false);
+    await call("get","/data-health").expect(403);
+    db.user.findUnique.mockResolvedValue({username:"manual",isOperator:true,disabledAt:null});
+    await call("get","/data-health").expect(200);
+    vi.stubEnv("OPERATOR_USERNAMES","manual");
+    db.user.findUnique.mockResolvedValue({username:"manual",isOperator:true,disabledAt:new Date()});
+    expect((await call("get","").expect(200)).body.isOperator).toBe(false);
+    await call("get","/data-health").expect(403);
+    db.user.findUnique.mockResolvedValue(null);
+    await call("get","/data-health").expect(403);
+    db.user.findUnique.mockRejectedValue(new Error("database unavailable"));
+    await call("get","/data-health").expect(500);
   });
   it("fetches exchange rates and retains last good rates on failure",async()=>{
     vi.stubGlobal("fetch",vi.fn().mockResolvedValue({ok:true,json:async()=>({date:"2026-11-29",rates:{SGD:1.3,EUR:0.9,GBP:0.8}})}));

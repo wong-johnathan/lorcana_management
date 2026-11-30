@@ -111,6 +111,24 @@ docker compose -f docker-compose.prod.yml up -d
 
 Production uses pre-built images from DockerHub (`wongjohnathanwh741/lorcana-server`, `wongjohnathanwh741/lorcana-nginx`) and stores public profile images in MinIO. `S3_PUBLIC_URL` must stay browser-reachable; the current public hostname is `https://minio.johnathanwwh.com`.
 
+### Operator access (optional)
+
+Create your account first, then add the **existing, trusted login username(s)** to your server's `.env`:
+
+```dotenv
+OPERATOR_USERNAMES=jw1005,anotheradmin
+```
+
+Both Compose files pass this variable to the server. Names are comma-separated, case-insensitive in the configuration, and surrounding spaces are ignored. An unset/empty value grants no environment-based roles. Existing database-assigned `isOperator` roles still work; removing a name revokes the environment-based grant without changing database roles. Configured names are reserved from new public/Google registrations.
+
+After editing the production Compose file and `.env`, recreate the server container (a restart alone does not change its environment):
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --force-recreate server
+```
+
+Operator access includes the catalog-health tool and existing marketplace administration. The Collector workspace only shows Catalog health to operators; the backend checks permission on every operator request. Watchtower updates images, not local Compose configuration.
+
 ## CI/CD
 
 GitHub Actions pipeline on every push to `main`:

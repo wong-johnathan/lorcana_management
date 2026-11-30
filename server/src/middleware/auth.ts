@@ -75,12 +75,25 @@ export function signToken(payload: AuthPayload): string {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: "7d" });
 }
 
-/**
- * Operator gate (design §7/§8): requires a valid token (same 401 semantics as
- * `authenticateToken`), then loads the caller and requires `isOperator === true`.
- * Any non-operator (or missing user) is rejected with 403. Used only by the
- * marketplace admin endpoints (REQ-22/REQ-24).
- */
+/** Account usernames are canonical lowercase. Match complete names, never
+ * substrings or unverified JWT display names. Empty entries grant nothing. */
+export function isConfiguredOperatorUsername(username: string): boolean {
+  return (process.env.OPERATOR_USERNAMES ?? "").split(",")
+    .some(name => name.trim() !== "" && name.trim().toLowerCase() === username);
+}
+
+/** Resolve the effective role on every request using the current database row.
+ * Environment grants are independent of existing manually assigned DB roles. */
+export async function getOperatorAccess(userId: string): Promise<boolean> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { username: true, isOperator: true, disabledAt: true },
+  });
+  return Boolean(user && !user.disabledAt &&
+    (user.isOperator === true || isConfiguredOperatorUsername(user.username)));
+}
+
+/** Operator endpoints always re-check the effective server-side role. */
 export function authenticateOperator(
   req: AuthRequest,
   res: Response,
@@ -88,11 +101,7 @@ export function authenticateOperator(
 ): void {
   authenticateToken(req, res, async () => {
     try {
-      const user = await prisma.user.findUnique({
-        where: { id: req.user!.userId },
-        select: { isOperator: true },
-      });
-      if (!user || user.isOperator !== true) {
+      if (!await getOperatorAccess(req.user!.userId)) {
         res.status(403).json({ error: "Operator access required" });
         return;
       }
