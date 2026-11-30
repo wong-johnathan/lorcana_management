@@ -127,13 +127,14 @@ export default function InventoryPage() {
   const handleGridQuantityChange = async (
     card: Card,
     variant: InventoryVariant,
-    delta: 1 | -1
+    delta: 1 | -1,
+    absoluteCount?: number
   ) => {
     const entry = entryByCardId.get(card.id);
     if (!entry) return;
 
-    const key = `${card.id}:${variant}`;
-    setUpdatingQuantityKeys((prev) => new Set(prev).add(key));
+    const keys = ["normal", "foil", "holofoil"].map((v) => `${card.id}:${v}`);
+    setUpdatingQuantityKeys((prev) => new Set([...prev, ...keys]));
 
     const next = {
       quantity: entry.quantity,
@@ -141,9 +142,9 @@ export default function InventoryPage() {
       holofoilQuantity: entry.holofoilQuantity,
     };
 
-    if (variant === "normal") next.quantity = Math.max(0, next.quantity + delta);
-    if (variant === "foil") next.foilQuantity = Math.max(0, next.foilQuantity + delta);
-    if (variant === "holofoil") next.holofoilQuantity = Math.max(0, next.holofoilQuantity + delta);
+    if (variant === "normal") next.quantity = absoluteCount ?? Math.max(0, next.quantity + delta);
+    if (variant === "foil") next.foilQuantity = absoluteCount ?? Math.max(0, next.foilQuantity + delta);
+    if (variant === "holofoil") next.holofoilQuantity = absoluteCount ?? Math.max(0, next.holofoilQuantity + delta);
 
     try {
       if (totalInventoryCount(next) === 0) {
@@ -159,7 +160,7 @@ export default function InventoryPage() {
     } finally {
       setUpdatingQuantityKeys((prev) => {
         const updated = new Set(prev);
-        updated.delete(key);
+        keys.forEach((key) => updated.delete(key));
         return updated;
       });
     }
@@ -258,6 +259,7 @@ export default function InventoryPage() {
           onExportCsv={handleExport}
           onWipeInventory={() => setWipeConfirmOpen(true)}
           onQuantityChange={handleGridQuantityChange}
+          onQuantitySet={(card, variant, count) => handleGridQuantityChange(card, variant, 1, count)}
           updatingQuantityKeys={updatingQuantityKeys}
           expandedId={expandedId}
           onExpandedIdChange={setExpandedId}

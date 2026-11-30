@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Card, MasterSetPriceField } from "../types";
 import {
   availableInventoryVariants,
@@ -20,6 +21,7 @@ interface CardGridProps {
   ownedCardIds?: Set<string>;
   ownedQuantities?: Map<string, InventoryCounts>;
   onQuantityChange?: (card: Card, variant: InventoryVariant, delta: 1 | -1) => void;
+  onQuantitySet?: (card: Card, variant: InventoryVariant, count: number) => void;
   updatingQuantityKeys?: Set<string>;
   priceContext?: CardGridPriceContext;
   /** Render card.setName in the tile footer (listing picker, REQ-UX-3). */
@@ -75,6 +77,7 @@ export function QuantityRow({
   count,
   onDecrease,
   onIncrease,
+  onSet,
   disabled,
   disableIncrease,
 }: {
@@ -82,27 +85,78 @@ export function QuantityRow({
   count: number;
   onDecrease: () => void;
   onIncrease: () => void;
+  onSet?: (count: number) => void;
   disabled?: boolean;
   disableIncrease?: boolean;
 }) {
+  const maxCount = 2147483647; // Database Int column limit.
+  const [draft, setDraft] = useState<string | null>(null);
+  const parsed = draft !== null && /^\d+$/.test(draft) ? Number(draft) : NaN;
+  const valid = Number.isSafeInteger(parsed) && parsed <= maxCount
+    && (!disableIncrease || parsed <= count);
+
+  const commit = () => {
+    setDraft(null);
+    if (!disabled && valid && parsed !== count) onSet?.(parsed);
+  };
+
+  const step = (delta: 1 | -1) => {
+    if (draft !== null && valid && parsed !== count && onSet) {
+      setDraft(null);
+      const next = Math.max(0, parsed + delta);
+      if (next <= maxCount && next !== count) onSet(next);
+    } else {
+      setDraft(null);
+      if (delta === 1) onIncrease();
+      else onDecrease();
+    }
+  };
+
   return (
     <div className="flex items-center justify-between gap-2 text-xs">
       <span className="text-gray-400">{label}:</span>
       <div className="flex items-center gap-1.5">
         <button
           type="button"
-          onClick={onDecrease}
-          disabled={disabled || count <= 0}
+          onMouseDown={(event) => { if (draft !== null) event.preventDefault(); }}
+          onClick={() => step(-1)}
+          disabled={disabled || (valid ? parsed : count) <= 0}
           className="h-6 w-6 rounded bg-gray-800 text-gray-200 hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-40"
           aria-label={`Remove ${label.toLowerCase()} card`}
         >
           −
         </button>
-        <span className="min-w-5 text-center font-semibold text-gray-100">{count}</span>
+        {onSet ? (
+          <input
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            aria-label={`${label} quantity`}
+            title="Type a quantity and press Enter or click outside to save"
+            className="h-6 w-10 min-w-0 rounded border border-gray-700 bg-gray-900 px-1 text-center font-semibold text-gray-100 focus:border-amber-500 focus:outline-none disabled:opacity-40"
+            value={draft ?? String(count)}
+            disabled={disabled}
+            onFocus={(event) => { setDraft(String(count)); event.target.select(); }}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commit}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                event.currentTarget.blur();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                setDraft(null);
+              }
+            }}
+          />
+        ) : (
+          <span className="min-w-5 text-center font-semibold text-gray-100">{count}</span>
+        )}
         <button
           type="button"
-          onClick={onIncrease}
-          disabled={disabled || disableIncrease}
+          onMouseDown={(event) => { if (draft !== null) event.preventDefault(); }}
+          onClick={() => step(1)}
+          disabled={disabled || disableIncrease || (valid ? parsed : count) >= maxCount}
           className="h-6 w-6 rounded bg-amber-600 text-black font-bold hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-40"
           aria-label={`Add ${label.toLowerCase()} card`}
         >
@@ -119,6 +173,7 @@ export default function CardGrid({
   ownedCardIds,
   ownedQuantities,
   onQuantityChange,
+  onQuantitySet,
   updatingQuantityKeys,
   priceContext,
   showSetName,
@@ -247,6 +302,7 @@ export default function CardGrid({
                     disabled={normalUpdating}
                     onDecrease={() => onQuantityChange(card, "normal", -1)}
                     onIncrease={() => onQuantityChange(card, "normal", 1)}
+                    onSet={onQuantitySet ? (count) => onQuantitySet(card, "normal", count) : undefined}
                   />
                 )}
                 {variants.includes("foil") && (
@@ -256,6 +312,7 @@ export default function CardGrid({
                     disabled={foilUpdating}
                     onDecrease={() => onQuantityChange(card, "foil", -1)}
                     onIncrease={() => onQuantityChange(card, "foil", 1)}
+                    onSet={onQuantitySet ? (count) => onQuantitySet(card, "foil", count) : undefined}
                   />
                 )}
                 {variants.includes("holofoil") && (
@@ -265,6 +322,7 @@ export default function CardGrid({
                     disabled={holofoilUpdating}
                     onDecrease={() => onQuantityChange(card, "holofoil", -1)}
                     onIncrease={() => onQuantityChange(card, "holofoil", 1)}
+                    onSet={onQuantitySet ? (count) => onQuantitySet(card, "holofoil", count) : undefined}
                   />
                 )}
               </div>
