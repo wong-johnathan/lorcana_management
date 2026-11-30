@@ -42,6 +42,7 @@ interface InventoryCollectionViewProps {
   onExportCsv?: () => void;
   onWipeInventory?: () => void;
   onQuantityChange?: (card: Card, variant: InventoryVariant, delta: 1 | -1) => void;
+  onQuantitySet?: (card: Card, variant: InventoryVariant, count: number) => void;
   updatingQuantityKeys?: Set<string>;
   expandedId?: string | null;
   onExpandedIdChange?: (id: string | null) => void;
@@ -64,6 +65,7 @@ export default function InventoryCollectionView({
   onExportCsv,
   onWipeInventory,
   onQuantityChange,
+  onQuantitySet,
   updatingQuantityKeys,
   expandedId,
   onExpandedIdChange,
@@ -224,6 +226,8 @@ export default function InventoryCollectionView({
                           <QuantityRow
                             label="Normal"
                             count={entry.quantity}
+                            disabled={updatingQuantityKeys?.has(`${card.id}:normal`)}
+                            onSet={onQuantitySet ? (count) => onQuantitySet(card, "normal", count) : undefined}
                             disableIncrease={!variants.includes("normal")}
                             onDecrease={() => onUpdateEntry?.(entry.id!, { quantity: Math.max(0, entry.quantity - 1) })}
                             onIncrease={() => onUpdateEntry?.(entry.id!, { quantity: entry.quantity + 1 })}
@@ -233,6 +237,8 @@ export default function InventoryCollectionView({
                           <QuantityRow
                             label="Foil"
                             count={entry.foilQuantity}
+                            disabled={updatingQuantityKeys?.has(`${card.id}:foil`)}
+                            onSet={onQuantitySet ? (count) => onQuantitySet(card, "foil", count) : undefined}
                             disableIncrease={!variants.includes("foil")}
                             onDecrease={() => onUpdateEntry?.(entry.id!, { foilQuantity: Math.max(0, entry.foilQuantity - 1) })}
                             onIncrease={() => onUpdateEntry?.(entry.id!, { foilQuantity: entry.foilQuantity + 1 })}
@@ -242,6 +248,8 @@ export default function InventoryCollectionView({
                           <QuantityRow
                             label="Holofoil"
                             count={entry.holofoilQuantity}
+                            disabled={updatingQuantityKeys?.has(`${card.id}:holofoil`)}
+                            onSet={onQuantitySet ? (count) => onQuantitySet(card, "holofoil", count) : undefined}
                             disableIncrease={!variants.includes("holofoil")}
                             onDecrease={() => onUpdateEntry?.(entry.id!, { holofoilQuantity: Math.max(0, entry.holofoilQuantity - 1) })}
                             onIncrease={() => onUpdateEntry?.(entry.id!, { holofoilQuantity: entry.holofoilQuantity + 1 })}
@@ -272,6 +280,7 @@ export default function InventoryCollectionView({
           ownedCardIds={ownedCardIds}
           ownedQuantities={ownedQuantities}
           onQuantityChange={canUseGridSteppers ? onQuantityChange : undefined}
+          onQuantitySet={canUseGridSteppers ? onQuantitySet : undefined}
           updatingQuantityKeys={updatingQuantityKeys}
         />
       )}

@@ -367,6 +367,57 @@ describe("presentational components", () => {
 
 
 
+  it("sets exact quantities for each variant without selecting the card", async () => {
+    const user = userEvent.setup();
+    const card = makeCard({ foilTypes: ["None", "Silver", "Lava"] });
+    const onQuantitySet = vi.fn();
+    const onQuantityChange = vi.fn();
+    const onSelect = vi.fn();
+    render(<CardGrid cards={[card]} onSelect={onSelect}
+      ownedQuantities={new Map([[card.id, { quantity: 2, foilQuantity: 3, holofoilQuantity: 4 }]])}
+      onQuantityChange={onQuantityChange} onQuantitySet={onQuantitySet} />);
+
+    for (const [label, variant, count] of [
+      ["Normal", "normal", 25], ["Foil", "foil", 12], ["Holofoil", "holofoil", 0],
+    ] as const) {
+      const input = screen.getByRole("textbox", { name: `${label} quantity` });
+      await user.clear(input);
+      await user.type(input, String(count));
+      expect(onQuantitySet).not.toHaveBeenCalledWith(card, variant, count);
+      if (variant === "foil") await user.tab();
+      else await user.keyboard("{Enter}");
+      expect(onQuantitySet).toHaveBeenCalledWith(card, variant, count);
+    }
+    expect(onQuantitySet).toHaveBeenCalledTimes(3);
+    expect(onSelect).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Add normal card" }));
+    await user.click(screen.getByRole("button", { name: "Remove normal card" }));
+    expect(onQuantityChange).toHaveBeenCalledWith(card, "normal", 1);
+    expect(onQuantityChange).toHaveBeenCalledWith(card, "normal", -1);
+  });
+
+  it("restores the saved quantity for invalid or cancelled edits", async () => {
+    const user = userEvent.setup();
+    const card = makeCard();
+    const onQuantitySet = vi.fn();
+    render(<CardGrid cards={[card]} ownedQuantities={new Map([[card.id, {
+      quantity: 2, foilQuantity: 3, holofoilQuantity: 4,
+    }]])} onQuantityChange={vi.fn()} onQuantitySet={onQuantitySet} />);
+    const input = screen.getByRole("textbox", { name: "Normal quantity" });
+    for (const invalid of ["", "-1", "1.5", "abc", "2147483648"]) {
+      await user.clear(input);
+      if (invalid) await user.type(input, invalid);
+      await user.keyboard("{Enter}");
+      expect(input).toHaveValue("2");
+    }
+    await user.clear(input);
+    await user.type(input, "50");
+    await user.keyboard("{Escape}");
+    await user.tab();
+    expect(input).toHaveValue("2");
+    expect(onQuantitySet).not.toHaveBeenCalled();
+  });
+
   it("covers quantity row decreases and priced context rendering", async () => {
     const onQuantityChange = vi.fn();
     const card = makeCard({ imageUrl: "", subtitle: "", prices: [{ variant: "Cold Foil", lowPrice: 5, midPrice: 6, highPrice: 7, marketPrice: 8, updatedAt: "2026-01-01T00:00:00Z" }] });

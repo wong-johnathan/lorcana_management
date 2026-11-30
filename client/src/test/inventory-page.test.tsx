@@ -115,4 +115,21 @@ describe("InventoryPage", () => {
     expect(inventory.list).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Loading...")).not.toBeInTheDocument();
   });
+  it.each(["rows", "grid"] as const)("saves an exact inventory quantity in %s view", async (mode) => {
+    localStorage.setItem("inventoryViewMode", mode);
+    vi.mocked(inventory.list).mockResolvedValue([makeInventoryEntry()]);
+    vi.mocked(inventory.stats).mockResolvedValue(stats);
+    vi.mocked(inventory.update).mockResolvedValue(makeInventoryEntry({ foilQuantity: 25 }));
+    render(<MemoryRouter><InventoryPage /></MemoryRouter>);
+    if (mode === "rows") await userEvent.click(await screen.findByRole("button", { name: /Mickey Mouse/i }));
+    const input = await screen.findByRole("textbox", { name: "Foil quantity" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "25{Enter}");
+    await waitFor(() => expect(input).toHaveValue("25"));
+    expect(inventory.update).toHaveBeenCalledWith("entry_1", {
+      quantity: 1, foilQuantity: 25, holofoilQuantity: 0,
+    });
+    expect(inventory.update).toHaveBeenCalledTimes(1);
+  });
+
 });
