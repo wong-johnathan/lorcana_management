@@ -1,5 +1,11 @@
 import { availableInventoryVariants, type InventoryVariant } from "./inventoryVariants.js";
 
+// Investment research is deliberately limited to these catalog rarities.
+// Keep the client list in client/src/utils/intelligenceRarities.ts in sync.
+export const INTELLIGENCE_RARITIES = ["Iconic", "Enchanted", "Special", "Promo", "Epic"] as const;
+export function isIntelligenceRarity(rarity: string): boolean {
+  return INTELLIGENCE_RARITIES.some(value => value.toLowerCase() === rarity.toLowerCase());
+}
 export const DAY_MS = 86400000;
 export const intelligenceVariants = ["normal", "foil", "holofoil"] as const;
 export const quantityFields = { normal: "quantity", foil: "foilQuantity", holofoil: "holofoilQuantity" } as const;
@@ -77,7 +83,8 @@ export function technicalFor(points: PricePoint[], runs: MarketRun[], relative: 
     volatility:dailyReturns.length>=7?round(Math.sqrt(dailyReturns.reduce((sum,v)=>sum+(v-mean)**2,0)/dailyReturns.length)):null,
     drawdown:current&&high!==null?change(current.price,high):null,relative7:change7!==null&&relative!==null?round(change7-relative):null};
 }
-export function buildMarket(cards: IntelCard[], runsInput: MarketRun[], rows: SnapshotRow[]): MarketData {
+export function buildMarket(catalog: IntelCard[], runsInput: MarketRun[], rows: SnapshotRow[]): MarketData {
+  const cards=catalog.filter(c=>isIntelligenceRarity(c.rarity));
   const runs=[...runsInput].sort((a,b)=>+a.sourceUpdatedAt-+b.sourceUpdatedAt),run=runs.at(-1)??null;
   const productCards=new Map<number,IntelCard>(),byCard=new Map(cards.map(c=>[c.id,c]));
   // One upstream product contributes once. Prefer the canonical LorcanaJSON row

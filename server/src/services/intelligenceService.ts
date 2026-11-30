@@ -3,7 +3,7 @@ import { availableInventoryVariants, type InventoryVariant } from "./inventoryVa
 import { DEFAULT_INVENTORY_POLICY, resolveKeepCounts, type InventoryCounts } from "./inventoryPolicy.js";
 import { aiConfigured, generateResearch, type ResearchPayload, type ResearchRequest } from "./intelligenceAI.js";
 import {
-  buildMarket, cardSummary, DAY_MS, intelligenceVariants, printKey, quantityFields, technicalFor,
+  buildMarket, cardSummary, DAY_MS, INTELLIGENCE_RARITIES, intelligenceVariants, printKey, quantityFields, technicalFor,
   type IntelCard, type MarketData, type Printing, type SnapshotRow, type MarketRun,
 } from "./intelligenceMetrics.js";
 
@@ -123,20 +123,23 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
   const active=new Map<string,Promise<void>>();
   const userStarts=new Map<string,number[]>();
   let dailyRunning=false;
-  const getKey=(kind:"MARKET"|"CARD",run:MarketRun|null,cardId?:string,variant?:InventoryVariant)=>`${kind}:${run?.id??new Date().toISOString().slice(0,10)}${cardId?":"+cardId+":"+variant:""}`;
+  // Broad-market reports from earlier releases must not appear as premium briefings.
+  const marketKeyPrefix="MARKET:premium-v1:";
+  const getKey=(kind:"MARKET"|"CARD",run:MarketRun|null,cardId?:string,variant?:InventoryVariant)=>`${kind==="MARKET"?marketKeyPrefix:"CARD:"}${run?.id??new Date().toISOString().slice(0,10)}${cardId?":"+cardId+":"+variant:""}`;
   async function market():Promise<MarketData>{
     const latest=await db.tcgcsvPriceSnapshotRun.findFirst({where:{categoryId:71,status:"COMPLETED"},orderBy:{sourceUpdatedAt:"desc"},select:{id:true,sourceUpdatedAt:true}});
     if(cached&&cached.runId===(latest?.id??null)&&cached.expiresAt>Date.now())return cached.data;
     if(loading)return loading;
     loading=(async()=>{
-      const cards=await db.card.findMany({select:cardSelect});
+      const cards=await db.card.findMany({where:{rarity:{in:[...INTELLIGENCE_RARITIES],mode:"insensitive"}},select:cardSelect});
       const runs=latest?await db.tcgcsvPriceSnapshotRun.findMany({
         where:{categoryId:71,status:"COMPLETED",sourceUpdatedAt:{gte:new Date(+latest.sourceUpdatedAt-91*DAY_MS),lte:latest.sourceUpdatedAt}},
         orderBy:{sourceUpdatedAt:"asc"},select:{id:true,sourceUpdatedAt:true},
       }):[];
+      const productIds=[...new Set(cards.flatMap(c=>c.tcgPlayerId===null?[]:[c.tcgPlayerId]))];
       const rows:SnapshotRow[]=[];
-      for(let start=0;start<runs.length;start+=14){
-        const snapshots=await db.tcgcsvPriceSnapshot.findMany({where:{runId:{in:runs.slice(start,start+14).map(r=>r.id)}},select:{runId:true,productId:true,variant:true,marketPrice:true}});
+      for(let start=0;productIds.length&&start<runs.length;start+=14){
+        const snapshots=await db.tcgcsvPriceSnapshot.findMany({where:{runId:{in:runs.slice(start,start+14).map(r=>r.id)},productId:{in:productIds}},select:{runId:true,productId:true,variant:true,marketPrice:true}});
         for(const s of snapshots)rows.push({...s,marketPrice:s.marketPrice===null?null:Number(s.marketPrice)});
       }
       const data=buildMarket(cards,runs,rows);cached={runId:latest?.id??null,expiresAt:Date.now()+300000,data};return data;
@@ -195,7 +198,7 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
   }
   async function selectedCard(id:string,variant:InventoryVariant){
     const m=await market(),card=m.cards.find(c=>c.id===id);
-    if(!card)throw new IntelligenceError(404,"Card not found");
+    if(!card)throw new IntelligenceError(404,"Card not found in the premium research catalog (Iconic, Enchanted, Special, Promo, Epic)");
     if(!availableInventoryVariants(card).has(variant))throw new IntelligenceError(400,"Finish unavailable for this card");
     const printing=m.byKey.get(printKey(id,variant))??{card:cardSummary(card),variant,technical:technicalFor([],m.runs,m.windows[1].change),points:[]};
     return {m,card,printing};
@@ -205,16 +208,16 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
     async overview(){
       const m=await market(),top=rankOpportunities(await opportunities(m),"all").filter(o=>o.technical.price!>=1).slice(0,6);
       const key=getKey("MARKET",m.run),report=await getReport(key);
-      const previous=await db.marketIntelligenceReport.findMany({where:{kind:"MARKET",status:"COMPLETED",key:{not:key}},orderBy:{createdAt:"desc"},take:14});
+      const previous=await db.marketIntelligenceReport.findMany({where:{kind:"MARKET",status:"COMPLETED",key:{not:key,startsWith:marketKeyPrefix}},orderBy:{createdAt:"desc"},take:14});
       return {asOf:m.run?.sourceUpdatedAt.toISOString()??null,priced:m.priced,catalogPrintings:m.catalogPrintings,regime:m.regime,windows:m.windows,index:m.index,strongestSets:m.strongestSets,strongestRarities:m.strongestRarities,
         report,previous:previous.map(r=>({key:r.key,report:reportView(r)})),top,aiConfigured:dependencies.configured()};
     },
     async screen(filters:{category:Category;search:string;rarity:string;minPrice:number;maxPrice:number;page:number}){
       const m=await market(),rows=rankOpportunities(await opportunities(m),filters.category).filter(o=>{
         const name=`${o.card.name} ${o.card.subtitle} ${o.card.cardNumber} ${o.card.setName}`.toLowerCase();
-        return name.includes(filters.search.toLowerCase())&&(!filters.rarity||o.card.rarity===filters.rarity)&&o.technical.price!>=filters.minPrice&&o.technical.price!<=filters.maxPrice;
+        return name.includes(filters.search.toLowerCase())&&(!filters.rarity||o.card.rarity.toLowerCase()===filters.rarity.toLowerCase())&&o.technical.price!>=filters.minPrice&&o.technical.price!<=filters.maxPrice;
       });
-      return {asOf:m.run?.sourceUpdatedAt.toISOString()??null,items:rows.slice((filters.page-1)*40,filters.page*40),total:rows.length,page:filters.page,limit:40,rarities:[...new Set(m.cards.map(c=>c.rarity))].sort()};
+      return {asOf:m.run?.sourceUpdatedAt.toISOString()??null,items:rows.slice((filters.page-1)*40,filters.page*40),total:rows.length,page:filters.page,limit:40,rarities:[...INTELLIGENCE_RARITIES]};
     },
     async search(search:string){
       const m=await market(),q=search.toLowerCase();
@@ -244,7 +247,8 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
         opportunities(m),db.inventoryEntry.findMany({where:{userId},select:{cardId:true,quantity:true,foilQuantity:true,holofoilQuantity:true}}),
         db.collectorPlan.findMany({where:{userId}}),db.userInventoryPolicy.findUnique({where:{userId}}),db.cardRetentionOverride.findMany({where:{userId}}),
       ]);
-      return {asOf:m.run?.sourceUpdatedAt.toISOString()??null,...buildAdvisor(rows,holdings,plans,policy,overrides,budget,objective,targets)};
+      const eligibleIds=new Set(m.cards.map(c=>c.id));
+      return {asOf:m.run?.sourceUpdatedAt.toISOString()??null,...buildAdvisor(rows,holdings.filter(h=>eligibleIds.has(h.cardId)),plans,policy,overrides,budget,objective,targets)};
     },
     async daily(){
       if(dailyRunning||!dependencies.configured())return;
@@ -253,16 +257,21 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
         const m=await market();if(!m.run)return;
         const key=getKey("MARKET",m.run);
         try{await start(marketRequest(m),m.run);await active.get(key);}catch(e){if(!(e instanceof IntelligenceError))throw e;return;}
-        // Keep the automatic research workload bounded on a personal NAS:
-        // select liquid-price proxies across distinct positive/negative and
-        // historically discounted candidates. No claim about actual volume.
+        // Keep automatic research bounded. Prefer one eligible printing from
+        // each premium rarity (in collector priority order) before filling
+        // remaining slots with discounted, trending, risk and high-value picks.
+        // The price/history gate is not a claim about actual liquidity.
         const configured=Number(process.env.INTELLIGENCE_DAILY_CARDS??"6");
         const limit=Number.isFinite(configured)?Math.max(0,Math.min(20,Math.floor(configured))):6;
         if(!limit)return;
         const all=[...m.byKey.values()].filter(p=>p.technical.price!==null&&p.technical.price>=5&&p.technical.observations>=4).map(p=>opportunityFor(p));
         const trend=rankOpportunities(all,"momentum"),risk=rankOpportunities(all,"risk"),discounted=[...all].filter(o=>o.discount!==null&&o.discount>=5&&o.category!=="risk").sort((a,b)=>(b.discount??0)-(a.discount??0)||printKey(a.card.id,a.variant).localeCompare(printKey(b.card.id,b.variant)));
-        const featured=[...all].filter(o=>["Enchanted","Iconic","Epic","Promo","Special"].includes(o.card.rarity)).sort((a,b)=>b.technical.price!-a.technical.price!||printKey(a.card.id,a.variant).localeCompare(printKey(b.card.id,b.variant)));
+        const featured=[...all].sort((a,b)=>b.technical.price!-a.technical.price!||printKey(a.card.id,a.variant).localeCompare(printKey(b.card.id,b.variant)));
         const picks=new Map<string,Opportunity>();
+        for(const rarity of INTELLIGENCE_RARITIES){
+          const candidate=[discounted,trend,risk,featured].flat().find(o=>o.card.rarity.toLowerCase()===rarity.toLowerCase());
+          if(candidate&&picks.size<limit)picks.set(printKey(candidate.card.id,candidate.variant),candidate);
+        }
         for(let i=0;i<limit&&picks.size<limit;i++)for(const list of [discounted,trend,risk,featured]){
           const item=list[i];if(item&&picks.size<limit)picks.set(printKey(item.card.id,item.variant),item);
         }

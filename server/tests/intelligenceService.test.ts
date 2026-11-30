@@ -3,18 +3,18 @@ import type { PrismaClient } from "@prisma/client";
 import { createIntelligenceService } from "../src/services/intelligenceService.js";
 import { unavailableResearch, type ResearchRequest } from "../src/services/intelligenceAI.js";
 import { prismaMock as db,resetPrismaMock } from "./prismaMock";
-import { DAY_MS, type IntelCard } from "../src/services/intelligenceMetrics.js";
+import { DAY_MS, INTELLIGENCE_RARITIES, type IntelCard } from "../src/services/intelligenceMetrics.js";
 const asOf=new Date("2026-11-30T00:00:00Z");
 const runs=Array.from({length:32},(_,i)=>({id:i+1,sourceUpdatedAt:new Date(+asOf-(31-i)*DAY_MS)}));
 const cards:IntelCard[]=Array.from({length:8},(_,i)=>({id:"card"+i,externalId:i+1,tcgPlayerId:i+1,name:"Card "+i,subtitle:"Variant",cardNumber:`${i+1}/204`,setName:"First",setCode:"1",setNumber:1,rarity:"Enchanted",foilTypes:["None"],imageUrl:"",color:"Amber",cardType:"Character",inkCost:4,abilities:""}));
-function fixture(){
+function fixture(catalog=cards){
  const reports=new Map<string,any>();
- db.card.findMany.mockResolvedValue(cards);
+ db.card.findMany.mockResolvedValue(catalog);
  db.tcgcsvPriceSnapshotRun.findFirst.mockResolvedValue(runs.at(-1));
  db.tcgcsvPriceSnapshotRun.findMany.mockResolvedValue(runs);
- db.tcgcsvPriceSnapshot.findMany.mockImplementation(async ({where})=>runs.filter(r=>where.runId.in.includes(r.id)).flatMap(r=>cards.map(c=>({runId:r.id,productId:c.tcgPlayerId,variant:"Normal",marketPrice:20+(c.externalId*r.id)/10}))));
+ db.tcgcsvPriceSnapshot.findMany.mockImplementation(async ({where})=>runs.filter(r=>where.runId.in.includes(r.id)).flatMap(r=>catalog.map(c=>({runId:r.id,productId:c.tcgPlayerId,variant:"Normal",marketPrice:20+(c.externalId*r.id)/10}))));
  db.marketIntelligenceReport.findUnique.mockImplementation(async ({where})=>reports.get(where.key)??null);
- db.marketIntelligenceReport.findMany.mockImplementation(async ({where})=>[...reports.values()].filter(r=>r.kind===where.kind&&r.status===where.status&&(where.runId===undefined||r.runId===where.runId)&&(where.cardId===undefined||r.cardId===where.cardId)&&(where.variant===undefined||r.variant===where.variant)&&(where.key?.not===undefined||r.key!==where.key.not)));
+ db.marketIntelligenceReport.findMany.mockImplementation(async ({where})=>[...reports.values()].filter(r=>r.kind===where.kind&&r.status===where.status&&(where.runId===undefined||r.runId===where.runId)&&(where.cardId===undefined||r.cardId===where.cardId)&&(where.variant===undefined||r.variant===where.variant)&&(where.key?.not===undefined||r.key!==where.key.not)&&(where.key?.startsWith===undefined||r.key.startsWith(where.key.startsWith))));
  db.marketIntelligenceReport.upsert.mockImplementation(async ({where,create,update})=>{
   const row=reports.get(where.key); const result={payload:null,createdAt:new Date(),...(row?{...row,...update}:create),updatedAt:new Date()};reports.set(where.key,result);return result;
  });
@@ -46,6 +46,38 @@ describe("market intelligence service",()=>{
   expect(db.collectorPlan.findMany).toHaveBeenCalledWith({where:{userId:"private-user"}});
   expect(db.card.findMany).toHaveBeenCalledTimes(1);
  });
+ it("restricts every intelligence tab and scheduled report to the five premium rarities",async()=>{
+  const rarities=[...INTELLIGENCE_RARITIES,"Common","Uncommon","Rare","Super Rare","Legendary","Unknown"];
+  const catalog=rarities.map((rarity,i)=>({...cards[0],id:"r"+i,name:rarity,rarity,externalId:i+1,tcgPlayerId:i+1}));
+  catalog.push({...catalog[0],id:"unpriced",name:"Unpriced promo",rarity:"Promo",tcgPlayerId:null});
+  const {service,generate}=fixture(catalog);
+  db.inventoryEntry.findMany.mockResolvedValue([{cardId:"r0",quantity:1,foilQuantity:0,holofoilQuantity:0},{cardId:"unpriced",quantity:2,foilQuantity:0,holofoilQuantity:0},{cardId:"r9",quantity:50,foilQuantity:15,holofoilQuantity:0}]);
+  db.collectorPlan.findMany.mockResolvedValue([{cardId:"r0",variant:"normal",desired:2,targetUsd:30,priority:"High",goal:2},{cardId:"r9",variant:"normal",desired:20,targetUsd:100,priority:"High",goal:20}]);
+  const overview=await service.overview();
+  expect(overview).toMatchObject({priced:5,catalogPrintings:6});
+  expect(overview.windows[1].compared).toBe(5);
+  expect(db.card.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{rarity:{in:[...INTELLIGENCE_RARITIES],mode:"insensitive"}}}));
+  const filters={category:"all" as const,search:"",rarity:"",minPrice:0,maxPrice:1e6,page:1};
+  const screen=await service.screen(filters);
+  expect(screen.rarities).toEqual(INTELLIGENCE_RARITIES);
+  expect(screen.items.map(o=>o.card.rarity).sort()).toEqual([...INTELLIGENCE_RARITIES].sort());
+  expect((await service.screen({...filters,rarity:"Legendary"})).total).toBe(0);
+  expect((await service.search("Legendary"))).toEqual([]);
+  expect((await service.search("Promo")).map(c=>c.id)).toEqual(["r3","unpriced"]);
+  for(const id of ["r5","r6","r7","r8","r9","r10"]){
+    await expect(service.card(id,"normal")).rejects.toMatchObject({status:404});
+    await expect(service.refreshCard(id,"normal","user")).rejects.toMatchObject({status:404});
+  }
+  expect(generate).not.toHaveBeenCalled();
+  const advisor=await service.advisor("user",500,"wishlist",{quantity:1,foilQuantity:1,holofoilQuantity:1});
+  expect(advisor).toMatchObject({pricedCopies:1,unpricedCopies:2,concentration:[{share:100}]});
+  expect(advisor.shortlist.map(o=>o.card.id)).toEqual(["r0"]);
+  vi.stubEnv("INTELLIGENCE_DAILY_CARDS","5");
+  await service.daily();
+  expect(generate.mock.calls.map(([req])=>req.kind==="MARKET"?req.kind:req.card.rarity)).toEqual(["MARKET",...INTELLIGENCE_RARITIES]);
+  await service.refreshCard("unpriced","normal","user");await service.waitForJobs();
+  expect(generate.mock.calls.at(-1)?.[0]).toMatchObject({kind:"CARD",card:{id:"unpriced"}});
+ });
  it("stores exact printing reports and reuses shared completed research",async()=>{
   const {service,generate,reports}=fixture();
   expect((await service.refreshCard("card0","normal","user")).status).toBe("PENDING");
@@ -56,7 +88,10 @@ describe("market intelligence service",()=>{
   expect(reports.get("CARD:32:card0:normal")).toMatchObject({kind:"CARD",runId:32,cardId:"card0",variant:"normal"});
   await service.refreshMarket("user");await service.waitForJobs();
   expect((await service.overview()).previous).toHaveLength(0);
-  reports.set("MARKET:31",{...reports.get("MARKET:32"),key:"MARKET:31",runId:31});
+  expect(reports.get("MARKET:premium-v1:32")).toMatchObject({kind:"MARKET",runId:32});
+  reports.set("MARKET:31",{...reports.get("MARKET:premium-v1:32"),key:"MARKET:31",runId:31});
+  expect((await service.overview()).previous).toHaveLength(0);
+  reports.set("MARKET:premium-v1:31",{...reports.get("MARKET:premium-v1:32"),key:"MARKET:premium-v1:31",runId:31});
   expect((await service.overview()).previous).toHaveLength(1);
   const previous={...reports.get("CARD:32:card0:normal"),key:"CARD:31:card0:normal",runId:31};
   previous.payload={...previous.payload,technicalAtResearch:{...result.technical,price:20}};

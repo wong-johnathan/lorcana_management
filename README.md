@@ -131,7 +131,7 @@ Operator access includes the catalog-health tool and existing marketplace admini
 
 ### AI Market Intelligence (authenticated users)
 
-Open **Intelligence** after login. The four-tab workspace uses historical TCGCSV data, shared DeepSeek reports and existing SearXNG search evidence. Add optional `INTELLIGENCE_DAILY_CARDS=6` to your `.env` to change the number of scheduled card reports (0 disables automatic card research only). Existing `DEEPSEEK_API_KEY` and `SEARXNG_URL` are reused. Price-only tools remain available if the AI provider is not configured. See [AI Market Intelligence](docs/market-intelligence.md) for data methodology, research signals and limits.
+Open **Intelligence** after login. Research covers only Iconic, Enchanted, Special, Promo and Epic printings; the database and inventory still include every rarity. The four-tab workspace uses historical TCGCSV data, shared DeepSeek reports and existing SearXNG search evidence. Add optional `INTELLIGENCE_DAILY_CARDS=6` to your `.env` to change the number of scheduled premium card reports (0 disables automatic card research only). Existing `DEEPSEEK_API_KEY` and `SEARXNG_URL` are reused. Price-only tools remain available if the AI provider is not configured. See [AI Market Intelligence](docs/market-intelligence.md) for data methodology, research signals and limits.
 
 ## CI/CD
 

@@ -524,6 +524,15 @@ describe("presentational components", () => {
 
 
 
+  it("only links market intelligence on eligible cards in the inventory detail modal", () => {
+    const {rerender}=render(<MemoryRouter><CardDetail card={makeCard({rarity:"Legendary"})} onClose={vi.fn()} onAdd={vi.fn()}/></MemoryRouter>);
+    expect(screen.queryByRole("link",{name:/AI Market Intelligence/})).not.toBeInTheDocument();
+    rerender(<MemoryRouter><CardDetail card={makeCard({rarity:"Promo"})} onClose={vi.fn()} onAdd={vi.fn()}/></MemoryRouter>);
+    expect(screen.getByRole("link",{name:/AI Market Intelligence/})).toHaveAttribute("href",expect.stringContaining("/intelligence?section=research"));
+    rerender(<MemoryRouter><CardDetail card={makeCard({rarity:"Promo"})} onClose={vi.fn()}/></MemoryRouter>);
+    expect(screen.queryByRole("link",{name:/AI Market Intelligence/})).not.toBeInTheDocument();
+  });
+
   it("normalizes CardDetail numeric fields on blur and navigates to detail", async () => {
     const onClose = vi.fn();
     const onAdd = vi.fn();
