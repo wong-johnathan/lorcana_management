@@ -6,7 +6,7 @@ import IntelligencePage from "../pages/IntelligencePage";
 import type { AdvisorResult, BulkResearchJob, BulkResearchStatus, CardResearch, IntelCard, Opportunity, Overview, ReportView, Technical } from "../types/intelligence";
 import { intelligence } from "../services/api";
 vi.mock("../context/AuthContext",()=>({useAuth:()=>({user:{id:"user",username:"collector"}})}));
-vi.mock("../services/api",()=>({intelligence:{overview:vi.fn(),opportunities:vi.fn(),search:vi.fn(),card:vi.fn(),research:vi.fn(),briefing:vi.fn(),advisor:vi.fn(),bulkStatus:vi.fn(),bulkStart:vi.fn(),bulkControl:vi.fn()}}));
+vi.mock("../services/api",()=>({intelligence:{overview:vi.fn(),opportunities:vi.fn(),search:vi.fn(),card:vi.fn(),research:vi.fn(),briefing:vi.fn(),advisor:vi.fn(),bulkStatus:vi.fn(),checkAiConnection:vi.fn(),bulkStart:vi.fn(),bulkControl:vi.fn()}}));
 const now="2026-11-30T00:00:00Z";
 const card:IntelCard={id:"a",name:"Elsa",subtitle:"Spirit",cardNumber:"1/204",setName:"First",setCode:"1",rarity:"Enchanted",foilTypes:["None","Lava"],imageUrl:""};
 const changes=[1,7,30,90].map(days=>({days,from:"2026-11-01T00:00:00Z",change:days===90?null:7}));
@@ -112,6 +112,14 @@ describe("Market intelligence workspace",()=>{
   vi.mocked(intelligence.bulkStatus).mockResolvedValue({configured:false,job:null});
   show();await screen.findByText("Configure the AI provider to start or resume analysis.");
   expect(screen.getByRole("button",{name:/Analyse All Collectibles/})).toBeDisabled();
+ });
+ it("shows effective provider configuration and a read-only connection diagnostic",async()=>{
+  const user=userEvent.setup();vi.mocked(intelligence.overview).mockResolvedValue({...overview,isOperator:true});
+  vi.mocked(intelligence.bulkStatus).mockResolvedValue({configured:true,job:null,configuration:{configured:true,hasApiKey:true,model:"deepseek-v4-pro",searchProvider:"deepseek",error:null}});
+  vi.mocked(intelligence.checkAiConnection).mockResolvedValue({ok:false,message:"DeepSeek account returned HTTP 402 — Insufficient DeepSeek account balance."});
+  show();expect(await screen.findByText(/Model: deepseek-v4-pro · Search: deepseek · API key: Set/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button",{name:"Check AI connection"}));expect(await screen.findByText(/HTTP 402/)).toBeVisible();
+  expect(intelligence.checkAiConnection).toHaveBeenCalledTimes(1);
  });
  it("reports bulk action errors and leaves the operator able to retry",async()=>{
   const user=userEvent.setup();

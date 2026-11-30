@@ -6,7 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { displayUsd, getDisplayQuote } from "../utils/currency";
 import { availableInventoryVariants, type InventoryVariant } from "../utils/cardVariants";
 import type { InventoryCountSet } from "../types";
-import type { AdvisorCard, AdvisorResult, BulkAction, CardResearch, Claim, IntelCard, Objective, Opportunity, Overview, ReportView, ResearchPayload } from "../types/intelligence";
+import type { AdvisorCard, AdvisorResult, AiConnectionCheck, BulkAction, CardResearch, Claim, IntelCard, Objective, Opportunity, Overview, ReportView, ResearchPayload } from "../types/intelligence";
 
 const panel="rounded-xl border border-gray-800 bg-gray-900 p-4 min-w-0";
 const button="rounded-md bg-gray-800 border border-gray-700 px-3 py-2 text-sm hover:bg-gray-700 disabled:opacity-40";
@@ -63,7 +63,7 @@ function EvidenceList({payload}:{payload:ResearchPayload}){
 }
 function ReportStatus({report,configured,onRefresh,busy,error}:{report:ReportView;configured:boolean;onRefresh:()=>void;busy:boolean;error:string}){
  const messages:Record<ReportView["status"],string>={NONE:"No research report for this price snapshot yet.",PENDING:"AI research is running. This page updates automatically.",COMPLETED:"Source-cited research saved for this price snapshot.",UNAVAILABLE:"Not enough usable evidence was returned. Calculated price statistics are still available.",FAILED:"AI research could not complete. Retry after the 15-minute cooldown.",NOT_CONFIGURED:"AI provider is not configured. Market statistics are still available."};
- return <div className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-gray-400" role="status">{messages[report.status]}</p>{configured&&report.status!=="COMPLETED"&&<button className={primary} onClick={onRefresh} disabled={busy||report.status==="PENDING"}>{busy||report.status==="PENDING"?"Researching…":report.status==="NONE"?"Generate AI research":"Retry research"}</button>}</div>{error&&<p role="alert" className="text-sm text-red-300">{error}</p>}{report.updatedAt&&<p className="text-xs text-gray-500">Report updated {dateTime(report.updatedAt)}</p>}</div>;
+ return <div className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-gray-400" role="status">{messages[report.status]}</p>{configured&&report.status!=="COMPLETED"&&<button className={primary} onClick={onRefresh} disabled={busy||report.status==="PENDING"}>{busy||report.status==="PENDING"?"Researching…":report.status==="NONE"?"Generate AI research":"Retry research"}</button>}</div>{report.failure&&<p role="alert" className="text-sm text-red-300">{report.failure.message}</p>}{error&&<p role="alert" className="text-sm text-red-300">{error}</p>}{report.updatedAt&&<p className="text-xs text-gray-500">Report updated {dateTime(report.updatedAt)}</p>}</div>;
 }
 function ReportBody({payload}:{payload:ResearchPayload}){
  return <div className="space-y-4">{payload.model&&<p className="text-xs text-gray-400">Analysis: {payload.model==="deepseek-v4-pro"?"DeepSeek V4 Pro":"DeepSeek Flash"}{payload.searchProvider?` · Search: ${payload.searchProvider==="deepseek"?"DeepSeek Search":"SearXNG"}`:""}</p>}<div className="border-l-2 border-amber-500 pl-3"><p className="text-sm text-gray-300">{payload.summary.text}<Cite ids={payload.summary.sources} payload={payload}/></p></div><ClaimList label="Positive drivers / bull case" color="text-emerald-300" claims={payload.positives} payload={payload}/><ClaimList label="Risks / bear case" color="text-red-300" claims={payload.risks} payload={payload}/><ClaimList label="Potential catalysts" color="text-amber-300" claims={payload.catalysts} payload={payload}/></div>;
@@ -76,6 +76,8 @@ function Leaders({title:label,rows}:{title:string;rows:Overview["strongestSets"]
 function BulkResearchPanel({catalogPrintings,asOf,onFinished}:{catalogPrintings:number;asOf:string|null;onFinished:()=>void}){
  const {data,error,loading,reload}=useResource(intelligence.bulkStatus);
  const [busy,setBusy]=useState(false),[actionError,setActionError]=useState("");
+ const [checking,setChecking]=useState(false),[connection,setConnection]=useState<AiConnectionCheck|null>(null);
+ const configuration=data?.configuration;
  const job=data?.job,active=job?.status==="RUNNING",paused=job?.status==="PAUSED";
  const previous=useRef(job?.status);
  useEffect(()=>{
@@ -88,11 +90,21 @@ function BulkResearchPanel({catalogPrintings,asOf,onFinished}:{catalogPrintings:
    try{if(action==="start")await intelligence.bulkStart();else if(job)await intelligence.bulkControl(action,job.generation);}
    catch(e){setActionError(errorText(e));}finally{reload();setBusy(false);}
  };
+ const check=async()=>{
+   setChecking(true);setConnection(null);
+   try{setConnection(await intelligence.checkAiConnection());}catch(e){setConnection({ok:false,message:errorText(e)});}finally{setChecking(false);}
+ };
  const percent=job&&job.total?Math.floor(job.processed/job.total*100):0;
  const states={RUNNING:"Running",PAUSED:"Paused",COMPLETED:"Finished",CANCELLED:"Cancelled"};
  return <section className={panel+" space-y-3"} aria-label="Bulk collectible analysis">
    <div className="flex flex-wrap justify-between gap-2 items-start"><div><p className="text-xs uppercase tracking-widest text-amber-400">Operator tools</p><h2 className="text-lg font-semibold">Bulk collectible analysis</h2><p className="text-sm text-gray-400">Research every available finish of the five premium rarities, including unpriced cards. The server continues after you close this page.</p></div>{job&&<span className="rounded-full bg-gray-800 px-3 py-1 text-xs text-amber-200">{states[job.status]}</span>}</div>
    <p className="text-xs text-gray-400">Up to {catalogPrintings.toLocaleString()} printing reports in the current catalog. Completed reports for the same source snapshot are skipped; the scheduled daily limit does not apply. AI usage depends on your provider plan.</p>
+   {configuration&&<div className="rounded-lg border border-gray-700 bg-gray-950/70 p-3 space-y-2">
+     <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs uppercase tracking-wide text-gray-400">Effective AI configuration</p><p className="text-sm text-gray-200">Model: {configuration.model??"Invalid setting"} · Search: {configuration.searchProvider??"Invalid setting"} · API key: {configuration.hasApiKey?"Set (not verified)":"Missing"}</p></div><button type="button" className={button} disabled={checking} onClick={()=>void check()}>{checking?"Checking…":"Check AI connection"}</button></div>
+     <p className="text-xs text-gray-400">Checks your API key, balance and model availability without paid search or generation. Pro and DeepSeek Search are defaults; optional environment overrides are not required.</p>
+     {configuration.error&&<p role="alert" className="text-sm text-red-300">{configuration.error}</p>}
+     {connection&&<p role="status" className={"text-sm "+(connection.ok?"text-emerald-300":"text-red-300")}>{connection.message}</p>}
+   </div>}
    {error&&<ErrorBox error={error} retry={reload}/>}{actionError&&<p role="alert" className="text-sm text-red-300">{actionError}</p>}
    {job&&<div className="space-y-2" role="status" aria-live="polite">
      <div className="flex flex-wrap justify-between text-sm"><span>{job.processed.toLocaleString()} / {job.total.toLocaleString()} printings processed</span><strong>{percent}%</strong></div>
@@ -110,6 +122,7 @@ function BulkResearchPanel({catalogPrintings,asOf,onFinished}:{catalogPrintings:
      {(active||paused)&&<button className={button+" text-red-300"} disabled={busy||loading} onClick={()=>void mutate("cancel")}>Cancel</button>}
    </div>
    {(active||paused)&&<p className="text-xs text-gray-400">Pause or cancel stops new requests; the in-flight report may finish. Saved research is retained.</p>}
+   {!!job?.failed&&<p className="text-xs text-gray-400">Resume continues remaining printings. To retry failed printings after correcting the provider, cancel and start again; the queue waits automatically for the 15-minute retry cooldown and skips completed reports for the same snapshot.</p>}
    {data&&!data.configured&&<p className="text-sm text-gray-400">Configure the AI provider to start or resume analysis.</p>}
  </section>;
 }

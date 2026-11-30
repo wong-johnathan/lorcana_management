@@ -2,6 +2,7 @@ import { Router, type Response, type NextFunction } from "express";
 import { PrismaClient } from "@prisma/client";
 import { authenticateToken, authenticateOperator, getOperatorAccess, type AuthRequest } from "../middleware/auth.js";
 import { intelligenceService, IntelligenceError, categories, objectives, type Category, type Objective } from "../services/intelligenceService.js";
+import { checkAiConnection, effectiveAiConfiguration } from "../services/deepseek.js";
 import { intelligenceVariants } from "../services/intelligenceMetrics.js";
 import { parseCount, type InventoryVariant } from "../services/inventoryVariants.js";
 
@@ -43,7 +44,8 @@ intelligenceRouter.get("/overview",wrap(async req=>{
   const [overview,isOperator]=await Promise.all([intelligenceService.overview(),getOperatorAccess(req.user!.userId)]);
   return {...overview,isOperator};
 }));
-intelligenceRouter.get("/bulk",authenticateOperator,wrap(()=>intelligenceService.bulk.status()));
+intelligenceRouter.get("/bulk",authenticateOperator,wrap(async()=>({...await intelligenceService.bulk.status(),configuration:effectiveAiConfiguration()})));
+intelligenceRouter.get("/bulk/check",authenticateOperator,wrap(()=>checkAiConnection()));
 intelligenceRouter.post("/bulk/start",authenticateOperator,wrap(()=>intelligenceService.bulk.start(),202));
 intelligenceRouter.post("/bulk/:action",authenticateOperator,wrap(req=>{
   const action=req.params.action;

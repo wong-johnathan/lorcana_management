@@ -470,11 +470,12 @@ test("market intelligence is members-only and all four sections work on mobile",
     if(path.includes("/bulk")) {
       bulkRequests++;
       expect(operator).toBe(true);
+      if(path.endsWith("/check"))return route.fulfill({json:{ok:true,message:"API key accepted, account balance available, configured model listed."}});
       if(path.endsWith("/start")) job={generation:"bulk-1",status:"RUNNING",total:3,processed:1,completed:1,skipped:0,failed:0,unavailable:0,sourceUpdatedAt:dateNow,startedAt:dateNow,finishedAt:null,message:null,current:{cardId:"card_1",variant:"normal",label:"Mickey Mouse"}};
       if(job&&path.endsWith("/pause"))job={...job,status:"PAUSED",current:null};
       if(job&&path.endsWith("/resume"))job={...job,status:"RUNNING"};
       if(job&&path.endsWith("/cancel"))job={...job,status:"CANCELLED",finishedAt:dateNow};
-      return route.fulfill({json:{configured:true,job}});
+      return route.fulfill({json:{configured:true,job,configuration:{configured:true,hasApiKey:true,model:"deepseek-v4-pro",searchProvider:"deepseek",error:null}}});
     }
     if(path.endsWith("/opportunities"))return route.fulfill({json:{asOf:dateNow,items:[opportunity],total:1,page:1,limit:40,rarities:["Iconic","Enchanted","Special","Promo","Epic"]}});
     if(path.endsWith("/cards"))return route.fulfill({json:[premiumCard]});
@@ -511,6 +512,9 @@ test("market intelligence is members-only and all four sections work on mobile",
   expect(width.content).toBeLessThanOrEqual(width.viewport);
   operator=true;
   await page.goto("/intelligence");
+  await expect(page.getByText(/Model: deepseek-v4-pro/)).toBeVisible();
+  await page.getByRole("button",{name:"Check AI connection"}).click();
+  await expect(page.getByText(/API key accepted, account balance available/)).toBeVisible();
   await page.getByRole("button",{name:/Analyse All Collectibles/}).click();
   await expect(page.getByText("1 / 3 printings processed")).toBeVisible();
   await page.getByRole("button",{name:"Pause",exact:true}).click();

@@ -524,6 +524,7 @@ export const collector = {
 export const intelligence = {
   overview: () => request<import("../types/intelligence").Overview>("/intelligence/overview"),
   bulkStatus: () => request<import("../types/intelligence").BulkResearchStatus>("/intelligence/bulk"),
+  checkAiConnection: () => request<import("../types/intelligence").AiConnectionCheck>("/intelligence/bulk/check"),
   bulkStart: () => request<import("../types/intelligence").BulkResearchStatus>("/intelligence/bulk/start",{method:"POST",body:"{}"}),
   bulkControl: (action:import("../types/intelligence").BulkAction,generation:string) => request<import("../types/intelligence").BulkResearchStatus>(`/intelligence/bulk/${action}`,{method:"POST",body:JSON.stringify({generation})}),
   opportunities: (filters: Record<string,string|number>) => request<import("../types/intelligence").OpportunityPage>(`/intelligence/opportunities?${inventoryQuery(filters)}`),
