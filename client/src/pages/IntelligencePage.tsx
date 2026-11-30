@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import FilterSheet from "../components/FilterSheet";
+import { DESKTOP_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
 import { INTELLIGENCE_RARITIES } from "../utils/intelligenceRarities";
 import { intelligence } from "../services/api";
 import { useAuth } from "../context/AuthContext";
@@ -12,6 +14,7 @@ const panel="rounded-xl border border-gray-800 bg-gray-900 p-4 min-w-0";
 const button="rounded-md bg-gray-800 border border-gray-700 px-3 py-2 text-sm hover:bg-gray-700 disabled:opacity-40";
 const primary="rounded-md bg-amber-500 px-3 py-2 text-sm font-semibold text-gray-950 hover:bg-amber-400 disabled:opacity-40";
 const field="rounded-md border border-gray-700 bg-gray-950 p-2 text-sm text-gray-100 max-w-full";
+const mobileField=field.replace("text-sm","text-base md:text-sm");
 const cell="border-b border-gray-800 p-3 align-top";
 const variants:Record<InventoryVariant,string>={normal:"Normal",foil:"Cold Foil",holofoil:"Holofoil"};
 const sections=[["overview","Overview"],["opportunities","Opportunities"],["research","Card research"],["advisor","My collection advisor"]] as const;
@@ -32,6 +35,11 @@ function useResource<T>(loader:()=>Promise<T>){
  const reload=useCallback(()=>setVersion(v=>v+1),[]);
  useEffect(()=>{let alive=true;setLoading(true);setError("");loader().then(d=>{if(alive)setData(d);}).catch(e=>{if(alive)setError(errorText(e));}).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[loader,version]);
  return {data,loading,error,reload};
+}
+function useDebouncedValue<T>(value:T):T{
+ const [debounced,setDebounced]=useState(value);
+ useEffect(()=>{const timer=setTimeout(()=>setDebounced(value),300);return()=>clearTimeout(timer);},[value]);
+ return debounced;
 }
 function usePending(status:ReportView["status"]|undefined,reload:()=>void){
  useEffect(()=>{if(status!=="PENDING")return;const timer=setInterval(reload,4000);return()=>clearInterval(timer);},[status,reload]);
@@ -69,7 +77,14 @@ function ReportBody({payload}:{payload:ResearchPayload}){
  return <div className="space-y-4">{payload.model&&<p className="text-xs text-gray-400">Analysis: {payload.model==="deepseek-v4-pro"?"DeepSeek V4 Pro":"DeepSeek Flash"}{payload.searchProvider?` · Search: ${payload.searchProvider==="deepseek"?"DeepSeek Search":"SearXNG"}`:""}</p>}<div className="border-l-2 border-amber-500 pl-3"><p className="text-sm text-gray-300">{payload.summary.text}<Cite ids={payload.summary.sources} payload={payload}/></p></div><ClaimList label="Positive drivers / bull case" color="text-emerald-300" claims={payload.positives} payload={payload}/><ClaimList label="Risks / bear case" color="text-red-300" claims={payload.risks} payload={payload}/><ClaimList label="Potential catalysts" color="text-amber-300" claims={payload.catalysts} payload={payload}/></div>;
 }
 function OpportunitiesTable({items,open,compact=false}:{items:Opportunity[];open:OpenResearch;compact?:boolean}){
+ const desktop=useMediaQuery(DESKTOP_QUERY);
  if(!items.length)return <p className="text-gray-400 text-sm py-5">No priced printings match these criteria. Try another category or wait for more evidence.</p>;
+ if(!desktop)return <div className="space-y-3 mt-3" aria-label="Opportunity results">{items.map(o=><article key={o.card.id+o.variant} className="rounded-lg border border-gray-700 bg-gray-950/60 p-3 space-y-3 min-w-0">
+   <div className="break-words"><CardName card={o.card} variant={o.variant}/></div>
+   <div className="flex flex-wrap items-center gap-2"><Signal item={o}/><span className="text-xs text-gray-400">{o.confidence} confidence</span></div>
+   <dl className="grid grid-cols-2 gap-2 text-sm"><div><dt className="text-xs text-gray-400">Market price</dt><dd className="font-semibold tabular-nums">{money(o.technical.price)}</dd></div><div><dt className="text-xs text-gray-400">7-day change</dt><dd className={"font-semibold tabular-nums "+tone(o.technical.changes[1].change)}>{change(o.technical.changes[1].change)}</dd></div>{!compact&&<><div><dt className="text-xs text-gray-400">Fundamentals</dt><dd>{score(o.fundamentalScore)} <span className="text-xs text-gray-500">({o.fundamentalCoverage}% assessed)</span></dd></div><div><dt className="text-xs text-gray-400">Sentiment</dt><dd>{score(o.sentimentScore)}</dd></div><div><dt className="text-xs text-gray-400">30-day median</dt><dd>{o.referencePrice===null?"—":money(o.referencePrice)}</dd></div></>}</dl>
+   <button type="button" className={button+" w-full min-h-[44px]"} onClick={()=>open(o.card.id,o.variant)}>Research →</button>
+ </article>)}</div>;
  return <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="text-xs text-gray-400 text-left"><tr><th className={cell}>Printing</th><th className={cell}>Market</th><th className={cell}>7D</th>{!compact&&<><th className={cell}>Fundamentals</th><th className={cell}>Sentiment</th><th className={cell}>30D median</th></>}<th className={cell}>Signal</th><th className={cell}>Details</th></tr></thead><tbody>{items.map(o=><tr key={o.card.id+o.variant}><td className={cell+" min-w-[180px]"}><CardName card={o.card} variant={o.variant}/></td><td className={cell+" whitespace-nowrap"}>{money(o.technical.price)}</td><td className={cell+" "+tone(o.technical.changes[1].change)}>{change(o.technical.changes[1].change)}</td>{!compact&&<><td className={cell}>{score(o.fundamentalScore)}<p className="text-xs text-gray-500 whitespace-nowrap">{o.fundamentalCoverage}% assessed</p></td><td className={cell}>{score(o.sentimentScore)}</td><td className={cell}>{o.referencePrice===null?"—":money(o.referencePrice)}</td></>}<td className={cell}><Signal item={o}/><p className="text-xs text-gray-400 mt-1">{o.confidence} confidence</p></td><td className={cell}><ResearchButton item={o} open={open}/></td></tr>)}</tbody></table></div>;
 }
 function Leaders({title:label,rows}:{title:string;rows:Overview["strongestSets"]}){return <div className={panel}><h2 className="font-semibold">{label}</h2><p className="text-xs text-gray-400">7D median price change · at least 3 compared printings</p>{rows.length?rows.map(r=><div key={r.name} className="flex justify-between gap-2 py-2 border-b border-gray-800 text-sm"><span>{r.name}<small className="block text-gray-500">{r.compared} compared</small></span><span className={tone(r.change)}>{change(r.change)}</span></div>):<p className="py-3 text-gray-400 text-sm">Insufficient history.</p>}</div>;}
@@ -160,19 +175,67 @@ const filterLabels=[
  ["undervalued","Potential value","Fundamentals ≥70/100 and price at least 5% below its observed 30-day median; does not require the full buy-candidate criteria."],
  ["research","Research needed","No qualifying buy, hold, risk or momentum signal yet; more evidence or price history may be needed."],
 ] as const;
+const screenerDefaults={category:"all",search:"",rarity:"",minPrice:"1",maxPrice:"",page:1};
+const csv=(value:string)=>value.split(",").filter(Boolean);
+const categoryOptions=filterLabels.filter(([key])=>key!=="all");
+type PriceInputs={minPrice:string;maxPrice:string};
+function priceError(prices:PriceInputs){
+ const min=prices.minPrice===""?0:Number(prices.minPrice),max=prices.maxPrice===""?1e9:Number(prices.maxPrice);
+ if(!Number.isFinite(min)||!Number.isFinite(max)||min<0||max<0||min>1e9||max>1e9)return "Enter prices from 0 to 1,000,000,000 USD.";
+ return min>max?"Minimum price cannot exceed maximum price.":"";
+}
 function Screener({open}:{open:OpenResearch}){
- const defaults={category:"all",search:"",rarity:"",minPrice:"1",maxPrice:"",page:1};
- const [draft,setDraft]=useState(defaults),[filters,setFilters]=useState(defaults);
+ const desktop=useMediaQuery(DESKTOP_QUERY),[sheetOpen,setSheetOpen]=useState(false),filterTrigger=useRef<HTMLButtonElement>(null);
+ const [draftSearch,setDraftSearch]=useState(""),[prices,setPrices]=useState<PriceInputs>({minPrice:screenerDefaults.minPrice,maxPrice:screenerDefaults.maxPrice});
+ const [filters,setFilters]=useState(screenerDefaults);
+ const debouncedSearch=useDebouncedValue(draftSearch.trim()),debouncedPrices=useDebouncedValue(prices);
+ useEffect(()=>setFilters(f=>f.search===debouncedSearch?f:{...f,search:debouncedSearch,page:1}),[debouncedSearch]);
+ useEffect(()=>{
+   if(priceError(debouncedPrices))return;
+   const minPrice=debouncedPrices.minPrice||"0",maxPrice=debouncedPrices.maxPrice;
+   setFilters(f=>f.minPrice===minPrice&&f.maxPrice===maxPrice?f:{...f,minPrice,maxPrice,page:1});
+ },[debouncedPrices]);
+ useEffect(()=>{if(desktop)setSheetOpen(false);},[desktop]);
+ const closeSheet=useCallback(()=>{setSheetOpen(false);filterTrigger.current?.focus();},[]);
  const load=useCallback(()=>intelligence.opportunities(filters),[filters]);
  const {data,error,loading,reload}=useResource(load);
- const submit=(e:FormEvent)=>{e.preventDefault();setFilters({...draft,page:1});};
- return <div className="space-y-3"><div className={panel}><h2 className="text-lg font-semibold">Opportunity screener</h2><p className="text-sm text-gray-400">Price statistics across currently priced Iconic, Enchanted, Special, Promo and Epic printings. Buy candidates require researched fundamentals, sentiment and a historical-price discount. Unresearched printings remain price-only.</p><form className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2 mt-4 items-end" onSubmit={submit}><label className="text-xs text-gray-400">Research category<select aria-describedby="research-category-explanation" className={field+" block w-full mt-1"} value={draft.category} onChange={e=>setDraft(d=>({...d,category:e.target.value}))}>{filterLabels.map(([v,l,description])=><option value={v} key={v} title={description}>{l}</option>)}</select></label><label className="text-xs text-gray-400">Search card / set<input className={field+" block w-full mt-1"} value={draft.search} onChange={e=>setDraft(d=>({...d,search:e.target.value}))}/></label><label className="text-xs text-gray-400">Rarity<select className={field+" block w-full mt-1"} value={draft.rarity} onChange={e=>setDraft(d=>({...d,rarity:e.target.value}))}><option value="">All premium rarities</option>{data?.rarities.map(r=><option key={r}>{r}</option>)}</select></label><label className="text-xs text-gray-400">Min price (USD)<input className={field+" block w-full mt-1"} type="number" min="0" step=".01" value={draft.minPrice} onChange={e=>setDraft(d=>({...d,minPrice:e.target.value}))}/></label><label className="text-xs text-gray-400">Max price (USD)<input className={field+" block w-full mt-1"} type="number" min="0" step=".01" value={draft.maxPrice} onChange={e=>setDraft(d=>({...d,maxPrice:e.target.value}))}/></label><button className={primary} disabled={loading}>Apply filters</button></form><p id="research-category-explanation" className="text-xs text-gray-400 mt-3">{filterLabels.find(([value])=>value===draft.category)?.[2]}</p><details className="mt-3 rounded-md border border-gray-700 bg-gray-950 p-3"><summary className="cursor-pointer text-sm text-amber-300 font-medium">ⓘ About research categories</summary><dl className="grid gap-3 mt-3 md:grid-cols-2">{filterLabels.map(([value,label,description])=><div key={value}><dt className="text-sm font-semibold text-gray-200">{label}</dt><dd className="text-xs text-gray-400 mt-1">{description}</dd></div>)}</dl><p className="text-xs text-gray-500 mt-3">Historical prices and cited evidence are research inputs, not guaranteed returns. Some filters can overlap.</p></details></div>
+ const selectedCategories=filters.category==="all"?[]:csv(filters.category),selectedRarities=csv(filters.rarity);
+ const invalidPrices=priceError(prices);
+ const pending=draftSearch.trim()!==filters.search||(!invalidPrices&&((prices.minPrice||"0")!==filters.minPrice||prices.maxPrice!==filters.maxPrice));
+ const filterCount=selectedCategories.length+selectedRarities.length+Number(prices.minPrice!==screenerDefaults.minPrice)+Number(prices.maxPrice!==screenerDefaults.maxPrice);
+ const selectedSummary=[selectedCategories.length?`${selectedCategories.length} ${selectedCategories.length===1?"category":"categories"}`:"All opportunities",selectedRarities.length?`${selectedRarities.length} ${selectedRarities.length===1?"rarity":"rarities"}`:"All premium rarities"].join(" · ");
+ const toggleCategory=(value:string)=>setFilters(f=>{
+   const values=new Set(f.category==="all"?[]:csv(f.category));if(values.has(value))values.delete(value);else values.add(value);
+   return {...f,category:categoryOptions.filter(([key])=>values.has(key)).map(([key])=>key).join(",")||"all",page:1};
+ });
+ const toggleRarity=(value:string)=>setFilters(f=>{
+   const values=new Set(csv(f.rarity));if(values.has(value))values.delete(value);else values.add(value);
+   return {...f,rarity:INTELLIGENCE_RARITIES.filter(rarity=>values.has(rarity)).join(","),page:1};
+ });
+ const resetFilters=()=>{setPrices({minPrice:screenerDefaults.minPrice,maxPrice:screenerDefaults.maxPrice});setFilters(f=>({...f,category:"all",rarity:"",minPrice:screenerDefaults.minPrice,maxPrice:screenerDefaults.maxPrice,page:1}));};
+ const filterFields=<div className="space-y-4">
+   <div className="flex items-center justify-between gap-2"><p className="text-xs text-gray-400">Filters apply automatically. Choose any combination.</p><button type="button" className={button+" shrink-0"} onClick={resetFilters} disabled={!filterCount}>Clear filters</button></div>
+   <div className="grid gap-4 md:grid-cols-[1.6fr_1fr]">
+     <fieldset className="min-w-0 rounded-lg border border-gray-700 p-3"><legend className="px-1 text-sm font-semibold text-gray-200">Opportunity categories</legend><p className="text-xs text-gray-400 mb-2">{selectedCategories.length?"Matches any selected category.":"No selection — all opportunities."}</p>
+       <div className="grid grid-cols-2 gap-1">{categoryOptions.map(([value,label,description])=><label key={value} className="flex gap-2 min-h-[44px] items-center rounded-md px-1.5 py-1.5 cursor-pointer hover:bg-gray-800 text-sm" title={description}><input type="checkbox" checked={selectedCategories.includes(value)} onChange={()=>toggleCategory(value)} aria-label={label} aria-describedby={`intel-category-${value}-hint`} className="accent-amber-500 w-4 h-4 shrink-0"/><span>{label}</span><span id={`intel-category-${value}-hint`} className="sr-only">{description}</span></label>)}</div>
+     </fieldset>
+     <div className="space-y-3 min-w-0"><fieldset className="rounded-lg border border-gray-700 p-3"><legend className="px-1 text-sm font-semibold text-gray-200">Rarity</legend><p className="text-xs text-gray-400 mb-2">{selectedRarities.length?"Matches any selected rarity.":"No selection — all premium rarities."}</p><div className="grid grid-cols-2 gap-1">{INTELLIGENCE_RARITIES.map(rarity=><label key={rarity} className="flex gap-2 items-center min-h-[44px] rounded px-1.5 py-1.5 text-sm cursor-pointer hover:bg-gray-800"><input type="checkbox" checked={selectedRarities.includes(rarity)} onChange={()=>toggleRarity(rarity)} className="accent-amber-500 w-4 h-4 shrink-0"/><span>{rarity}</span></label>)}</div></fieldset>
+     <fieldset className="rounded-lg border border-gray-700 p-3"><legend className="px-1 text-sm font-semibold text-gray-200">Market price (USD)</legend><div className="grid grid-cols-2 gap-2"><label className="text-xs text-gray-400 min-w-0">Min price (USD)<input className={mobileField+" block w-full mt-1 min-h-[44px]"} type="number" inputMode="decimal" min="0" max="1000000000" step=".01" value={prices.minPrice} onChange={e=>setPrices(p=>({...p,minPrice:e.target.value}))}/></label><label className="text-xs text-gray-400 min-w-0">Max price (USD)<input className={mobileField+" block w-full mt-1 min-h-[44px]"} type="number" inputMode="decimal" min="0" max="1000000000" step=".01" value={prices.maxPrice} onChange={e=>setPrices(p=>({...p,maxPrice:e.target.value}))} placeholder="No max"/></label></div>{invalidPrices&&<p role="alert" className="text-red-300 text-xs mt-2">{invalidPrices} Showing the last valid price range.</p>}</fieldset></div>
+   </div>
+   <details className="rounded-md border border-gray-700 bg-gray-950 p-3"><summary className="cursor-pointer text-sm text-amber-300 font-medium">ⓘ About research categories</summary><dl className="grid gap-3 mt-3 md:grid-cols-2">{filterLabels.map(([value,label,description])=><div key={value}><dt className="text-sm font-semibold text-gray-200">{label}</dt><dd className="text-xs text-gray-400 mt-1">{description}</dd></div>)}</dl><p className="text-xs text-gray-500 mt-3">Historical prices and cited evidence are research inputs, not guaranteed returns. Some filters can overlap.</p></details>
+ </div>;
+ return <div className="space-y-3"><div className={panel+" space-y-3"}><h2 className="text-lg font-semibold">Opportunity screener</h2><p className="text-sm text-gray-400"><span className="md:hidden">Price signals for premium printings, with AI fundamentals and sentiment when available.</span><span className="hidden md:inline">Price statistics across premium collectible printings. Buy candidates require researched fundamentals, sentiment and a historical-price discount. Unresearched printings remain price-only.</span></p>
+   <div className="flex items-end gap-2"><label className="text-xs text-gray-400 flex-1 min-w-0">Search card / set<input type="search" className={mobileField+" block w-full mt-1 min-h-[44px]"} value={draftSearch} maxLength={160} onChange={e=>setDraftSearch(e.target.value)} placeholder="Card name, set or number"/></label>{!desktop&&<button ref={filterTrigger} type="button" aria-haspopup="dialog" aria-expanded={sheetOpen} className={button+" shrink-0 min-h-[44px] font-semibold"} onClick={()=>setSheetOpen(true)}>Filters{filterCount?` (${filterCount})`:""}</button>}</div>
+   <p className="text-xs text-gray-400" aria-live="polite">{selectedSummary}{pending?" · Updating…":""}</p>
+   {desktop?filterFields:<FilterSheet open={sheetOpen} onClose={closeSheet} title="Opportunity filters" resultCount={!loading&&!pending&&!error?data?.total:undefined}>{filterFields}</FilterSheet>}
+ </div>
  {error&&<ErrorBox error={error} retry={reload}/>}
- {!data?(error?null:<Loading>Loading opportunities…</Loading>):<div className={panel}><p className="text-xs text-gray-400">{data.total.toLocaleString()} matched printings · source {dateTime(data.asOf)} {loading&&"· Refreshing…"}</p><OpportunitiesTable open={open} items={data.items}/><div className="flex items-center justify-between gap-3 pt-3"><button className={button} disabled={loading||filters.page<=1} onClick={()=>setFilters(f=>({...f,page:f.page-1}))}>Previous</button><p className="text-sm text-gray-400">Page {data.page} of {Math.max(1,Math.ceil(data.total/data.limit))}</p><button className={button} disabled={loading||data.page*data.limit>=data.total} onClick={()=>setFilters(f=>({...f,page:f.page+1}))}>Next</button></div></div>}
+ {!data?(error?null:<Loading>Loading opportunities…</Loading>):<div className={panel} aria-busy={loading||pending}><p className="text-xs text-gray-400">{data.total.toLocaleString()} matched printings · source {dateTime(data.asOf)} {(loading||pending)&&"· Updating…"}</p><OpportunitiesTable open={open} items={data.items}/><div className="flex items-center justify-between gap-2 pt-3"><button className={button} disabled={loading||pending||filters.page<=1} onClick={()=>setFilters(f=>({...f,page:f.page-1}))}>Previous</button><p className="text-sm text-gray-400 text-center">Page {data.page} of {Math.max(1,Math.ceil(data.total/data.limit))}</p><button className={button} disabled={loading||pending||data.page*data.limit>=data.total} onClick={()=>setFilters(f=>({...f,page:f.page+1}))}>Next</button></div></div>}
  </div>;
 }
 function ResearchPanel({cardId,variant,open}:{cardId:string;variant:InventoryVariant;open:OpenResearch}){
- const [draft,setDraft]=useState(""),[search,setSearch]=useState("");
+ const [draft,setDraft]=useState("");
+ const search=useDebouncedValue(draft.trim());
  const searchLoader=useCallback(()=>intelligence.search(search),[search]);
  const suggestions=useResource(searchLoader);
  const cardLoader=useCallback(()=>cardId?intelligence.card(cardId,variant):Promise.resolve(null),[cardId,variant]);
@@ -184,8 +247,8 @@ function ResearchPanel({cardId,variant,open}:{cardId:string;variant:InventoryVar
  const choose=(c:IntelCard)=>{const v=availableInventoryVariants(c)[0];if(v)open(c.id,v);};
  const refresh=async()=>{setBusy(true);setError("");try{await intelligence.research(cardId,variant);resource.reload();}catch(e){setError(errorText(e));}finally{setBusy(false);}};
  return <div className="space-y-3">
- <div className={panel+" space-y-3"}><h2 className="text-lg font-semibold">Exact-printing card research</h2><p className="text-sm text-gray-400">Search premium printings by card name, set or collector number. Choose the actual finish to keep different values and research separate.</p><form className="flex gap-2 flex-wrap" onSubmit={e=>{e.preventDefault();setSearch(draft);}}><input aria-label="Search research cards" className={field+" flex-1 min-w-[150px]"} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Search name, set or collector number"/><button className={primary}>Find card</button></form>{suggestions.error&&<ErrorBox error={suggestions.error} retry={suggestions.reload}/>}
- {suggestions.loading&&!suggestions.data?<p role="status" className="text-gray-400 text-sm">Searching…</p>:<label className="text-xs text-gray-400 block">Matching printings <select className={field+" w-full mt-1"} aria-label="Select research card" value={cardId} onChange={e=>{const c=suggestions.data?.find(c=>c.id===e.target.value);if(c)choose(c);}}><option value="">Select a card</option>{data&&!suggestions.data?.some(c=>c.id===data.card.id)&&<option value={data.card.id}>{title(data.card)} · {data.card.cardNumber}</option>}{suggestions.data?.map(c=><option key={c.id} value={c.id}>{title(c)} · {c.setName} · {c.cardNumber}</option>)}</select></label>}
+ <div className={panel+" space-y-3"}><h2 className="text-lg font-semibold">Exact-printing card research</h2><p className="text-sm text-gray-400">Search premium printings by card name, set or collector number. Choose the actual finish to keep different values and research separate.</p><input type="search" aria-label="Search research cards" className={mobileField+" w-full min-h-[44px]"} value={draft} maxLength={160} onChange={e=>setDraft(e.target.value)} placeholder="Search name, set or collector number"/>{(draft.trim()!==search||(suggestions.loading&&suggestions.data))&&<p role="status" className="text-xs text-gray-400">Searching…</p>}{suggestions.error&&<ErrorBox error={suggestions.error} retry={suggestions.reload}/>}
+ {suggestions.loading&&!suggestions.data?<p role="status" className="text-gray-400 text-sm">Searching…</p>:<label className="text-xs text-gray-400 block">Matching printings <select className={field+" w-full mt-1"} aria-label="Select research card" disabled={draft.trim()!==search||suggestions.loading} value={cardId} onChange={e=>{const c=suggestions.data?.find(c=>c.id===e.target.value);if(c)choose(c);}}><option value="">Select a card</option>{data&&!suggestions.data?.some(c=>c.id===data.card.id)&&<option value={data.card.id}>{title(data.card)} · {data.card.cardNumber}</option>}{suggestions.data?.map(c=><option key={c.id} value={c.id}>{title(c)} · {c.setName} · {c.cardNumber}</option>)}</select></label>}
  {suggestions.data?.length===0&&<p className="text-sm text-gray-400">No matching premium cards.</p>}</div>
  {resource.error&&<ErrorBox error={resource.error} retry={resource.reload}/>}
  {cardId&&!data&&resource.loading&&<Loading>Loading printing research…</Loading>}

@@ -461,6 +461,7 @@ test("market intelligence is members-only and all four sections work on mobile",
   const premiumCard = {...card,rarity:"Enchanted"};
   const opportunity = {card:premiumCard,variant:"normal",technical,fundamentalScore:null,fundamentalCoverage:0,sentimentScore:null,confidence:"Insufficient",referencePrice:25,discount:20,signal:"Momentum watch",category:"momentum",reason:"Observed price movement",researchedAt:null,competitiveScore:null};
   let requests = 0, operator = false, bulkRequests = 0;
+  let opportunityFilters=new URLSearchParams();
   let job: null | {generation:string;status:string;total:number;processed:number;completed:number;skipped:number;failed:number;unavailable:number;sourceUpdatedAt:string;startedAt:string;finishedAt:string|null;message:string|null;current:null|{cardId:string;variant:string;label:string}} = null;
   await page.route("**/api/intelligence/**", async route => {
     requests++;
@@ -477,7 +478,7 @@ test("market intelligence is members-only and all four sections work on mobile",
       if(job&&path.endsWith("/cancel"))job={...job,status:"CANCELLED",finishedAt:dateNow};
       return route.fulfill({json:{configured:true,job,configuration:{configured:true,hasApiKey:true,model:"deepseek-v4-pro",searchProvider:"deepseek",error:null}}});
     }
-    if(path.endsWith("/opportunities"))return route.fulfill({json:{asOf:dateNow,items:[opportunity],total:1,page:1,limit:40,rarities:["Iconic","Enchanted","Special","Promo","Epic"]}});
+    if(path.endsWith("/opportunities")){opportunityFilters=new URL(route.request().url()).searchParams;return route.fulfill({json:{asOf:dateNow,items:[opportunity],total:1,page:1,limit:40,rarities:["Iconic","Enchanted","Special","Promo","Epic"]}});}
     if(path.endsWith("/cards"))return route.fulfill({json:[premiumCard]});
     if(path.endsWith("/cards/card_1"))return route.fulfill({json:{card:premiumCard,variant:"normal",technical,points:[],asOf:dateNow,report,opportunity,aiConfigured:false}});
     if(path.endsWith("/advisor"))return route.fulfill({json:{asOf:dateNow,budget:500,objective:"collector",shortlist:[],spent:0,remaining:500,pricedCopies:1,unpricedCopies:0,concentration:[],wishlistAtTarget:[],surplus:[],risk:[]}});
@@ -499,10 +500,33 @@ test("market intelligence is members-only and all four sections work on mobile",
   expect(bulkRequests).toBe(0);
   await page.getByRole("tab",{name:"Opportunities",exact:true}).click();
   await expect(page.getByText("Momentum watch")).toBeVisible();
-  await page.getByText(/About research categories/).click();
-  await expect(page.getByText(/Competitive-demand factor assessed/)).toBeVisible();
-  await page.getByLabel("Research category").selectOption("buy");
-  await expect(page.locator("#research-category-explanation")).toContainText("evidence coverage ≥65%");
+  await expect(page.getByRole("table")).toHaveCount(0);
+  await expect(page.getByText("Market price",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Filters",exact:true}).click();
+  const filterSheet=page.getByRole("dialog",{name:"Opportunity filters"});
+  await expect(filterSheet).toBeVisible();
+  await page.setViewportSize({width:320,height:700});
+  const narrowWidth=await page.evaluate(()=>({content:document.documentElement.scrollWidth,viewport:innerWidth}));
+  expect(narrowWidth.content).toBeLessThanOrEqual(narrowWidth.viewport);
+  await page.setViewportSize({width:390,height:844});
+  await filterSheet.getByText(/About research categories/).click();
+  await expect(filterSheet.locator("details").getByText(/Competitive-demand factor assessed/)).toBeVisible();
+  await filterSheet.getByRole("checkbox",{name:"Buy candidates",exact:true}).check();
+  await filterSheet.getByRole("checkbox",{name:"Momentum opportunities",exact:true}).check();
+  await filterSheet.getByRole("checkbox",{name:"Iconic",exact:true}).check();
+  await filterSheet.getByRole("checkbox",{name:"Promo",exact:true}).check();
+  await expect.poll(()=>opportunityFilters.get("category")).toBe("buy,momentum");
+  await expect.poll(()=>opportunityFilters.get("rarity")).toBe("Iconic,Promo");
+  await filterSheet.getByRole("button",{name:/Show (?:\d+ )?results?/}).click();
+  await expect(filterSheet).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Filters (4)"})).toBeVisible();
+  await page.getByRole("searchbox",{name:"Search card / set"}).fill("Mickey");
+  await expect.poll(()=>opportunityFilters.get("search")).toBe("Mickey");
+  await expect(page.getByRole("button",{name:"Apply filters"})).toHaveCount(0);
+  await page.setViewportSize({width:1280,height:844});
+  await expect(page.getByRole("checkbox",{name:"Buy candidates",exact:true})).toBeChecked();
+  await expect(page.getByRole("table")).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
   await page.getByRole("button",{name:"Research →"}).click();
   await expect(page.getByRole("heading",{name:"Mickey Mouse – Brave Little Tailor"})).toBeVisible();
   await expect(page.getByText(/AI provider is not configured/)).toBeVisible();

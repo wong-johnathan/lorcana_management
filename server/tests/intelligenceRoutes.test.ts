@@ -33,6 +33,10 @@ describe("authenticated-only market intelligence routes",()=>{
   await call("get","/overview").expect(200).expect("Cache-Control","private, no-store");
   await call("get","/opportunities?category=buy&search=Elsa&rarity=Promo&minPrice=5&maxPrice=500&page=2").expect(200);
   expect(mocks.screen).toHaveBeenCalledWith({category:"buy",search:"Elsa",rarity:"Promo",minPrice:5,maxPrice:500,page:2});
+  await call("get","/opportunities?category=buy,momentum,buy&rarity=Iconic,Promo").expect(200);
+  expect(mocks.screen).toHaveBeenLastCalledWith({category:["buy","momentum"],search:"",rarity:"Iconic,Promo",minPrice:1,maxPrice:1e9,page:1});
+  await call("get","/opportunities?category=all,buy").expect(200);
+  expect(mocks.screen).toHaveBeenLastCalledWith(expect.objectContaining({category:"all"}));
   await call("get","/opportunities").expect(200);
   await call("get","/cards?search=Elsa").expect(200);expect(mocks.search).toHaveBeenCalledWith("Elsa");
   await call("get","/cards/card1?variant=holofoil").expect(200);
@@ -66,7 +70,7 @@ describe("authenticated-only market intelligence routes",()=>{
   await call("post","/bulk/start").send({}).expect(403);
  });
  it("validates query and budget inputs and surfaces domain errors without leaking details",async()=>{
-  for(const q of ["category=invalid","minPrice=NaN","minPrice=10&maxPrice=2","page=0","page=1.5","search="+("x".repeat(161)),"minPrice=", "search=a&search=b"])await call("get","/opportunities?"+q).expect(400);
+  for(const q of ["category=invalid","category=buy,invalid","category=buy,","minPrice=NaN","minPrice=10&maxPrice=2","page=0","page=1.5","search="+("x".repeat(161)),"minPrice=", "search=a&search=b"])await call("get","/opportunities?"+q).expect(400);
   await call("get","/cards/card1?variant=wrong").expect(400);
   await call("get","/cards/card1").expect(400);
   await call("post","/cards/card1/research").send({variant:2}).expect(400);

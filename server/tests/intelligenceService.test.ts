@@ -63,6 +63,9 @@ describe("market intelligence service",()=>{
   const screen=await service.screen(filters);
   expect(screen.rarities).toEqual(INTELLIGENCE_RARITIES);
   expect(screen.items.map(o=>o.card.rarity).sort()).toEqual([...INTELLIGENCE_RARITIES].sort());
+  const multi=await service.screen({...filters,category:["momentum","research"],rarity:"iconic, Promo"});
+  expect(multi.items.map(o=>o.card.rarity).sort()).toEqual(["Iconic","Promo"]);expect(multi.total).toBe(2);
+  expect((await service.screen({...filters,category:["buy","hold"],rarity:"Iconic,Promo"})).total).toBe(0);
   expect((await service.screen({...filters,rarity:"Legendary"})).total).toBe(0);
   expect((await service.search("Legendary"))).toEqual([]);
   expect((await service.search("Promo")).map(c=>c.id)).toEqual(["r3","unpriced"]);

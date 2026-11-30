@@ -64,9 +64,13 @@ export function matchesCategory(o:Opportunity, category:Category):boolean {
   return o.category===category;
 }
 const categoryRank:Record<string,number>={buy:5,hold:4,momentum:3,risk:2,research:1};
-export function rankOpportunities(rows:Opportunity[],category:Category):Opportunity[] {
+export function rankOpportunities(rows:Opportunity[],selection:Category|Category[]):Opportunity[] {
+  const selected=typeof selection==="string"?[selection]:selection;
+  // A single choice retains its specialist sort order. Multiple choices are
+  // an OR union (no duplicate printings), ranked by the general opportunity score.
+  const category=selected.length===1?selected[0]:"all";
   const trend=(o:Opportunity)=>o.technical.changes[1]?.change??0;
-  return rows.filter(o=>matchesCategory(o,category)).sort((a,b)=>{
+  return rows.filter(o=>!selected.length||selected.some(value=>matchesCategory(o,value))).sort((a,b)=>{
     const tie=()=>printKey(a.card.id,a.variant).localeCompare(printKey(b.card.id,b.variant));
     if(category==="risk")return (a.technical.drawdown??0)-(b.technical.drawdown??0)||trend(a)-trend(b)||tie();
     if(category==="momentum")return trend(b)-trend(a)||tie();
@@ -251,10 +255,11 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
       return {asOf:m.run?.sourceUpdatedAt.toISOString()??null,priced:m.priced,catalogPrintings:m.catalogPrintings,regime:m.regime,windows:m.windows,index:m.index,strongestSets:m.strongestSets,strongestRarities:m.strongestRarities,
         report,previous:previous.map(r=>({key:r.key,report:reportView(r)})),top,aiConfigured:dependencies.configured()};
     },
-    async screen(filters:{category:Category;search:string;rarity:string;minPrice:number;maxPrice:number;page:number}){
+    async screen(filters:{category:Category|Category[];search:string;rarity:string;minPrice:number;maxPrice:number;page:number}){
+      const rarities=filters.rarity.split(",").map(r=>r.trim().toLowerCase()).filter(Boolean);
       const m=await market(),rows=rankOpportunities(await opportunities(m),filters.category).filter(o=>{
         const name=`${o.card.name} ${o.card.subtitle} ${o.card.cardNumber} ${o.card.setName}`.toLowerCase();
-        return name.includes(filters.search.toLowerCase())&&(!filters.rarity||o.card.rarity.toLowerCase()===filters.rarity.toLowerCase())&&o.technical.price!>=filters.minPrice&&o.technical.price!<=filters.maxPrice;
+        return name.includes(filters.search.toLowerCase())&&(!rarities.length||rarities.includes(o.card.rarity.toLowerCase()))&&o.technical.price!>=filters.minPrice&&o.technical.price!<=filters.maxPrice;
       });
       return {asOf:m.run?.sourceUpdatedAt.toISOString()??null,items:rows.slice((filters.page-1)*40,filters.page*40),total:rows.length,page:filters.page,limit:40,rarities:[...INTELLIGENCE_RARITIES]};
     },

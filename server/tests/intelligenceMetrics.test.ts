@@ -85,6 +85,9 @@ describe("research screens and private budget",()=>{
   expect(opportunityFor(base).fundamentalScore).toBeNull();
   for(const category of ["all","collector","competitive","undervalued","buy"] as const)expect(matchesCategory(buy,category)).toBe(true);
   expect(matchesCategory(buy,"risk")).toBe(false);
+  const unresearched=opportunityFor(base);
+  expect(rankOpportunities([buy,unresearched],["buy","collector","research"])).toEqual([buy,unresearched]);
+  expect(rankOpportunities([buy,unresearched],[])).toEqual(rankOpportunities([buy,unresearched],"all"));
   for(const category of ["risk","momentum","undervalued","competitive","all"] as const)expect(rankOpportunities([buy,opportunityFor(base)],category)).toBeInstanceOf(Array);
  });
  it("uses owned counts, wishlist targets, keep policy and exact cents without overspending",()=>{
