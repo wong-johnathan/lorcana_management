@@ -1,5 +1,6 @@
 import cron from "node-cron";
 import { createApp } from "./app.js";
+import { retryFailedCardImages } from "./routes/cardImages.js";
 import { runPriceSync } from "./routes/sync.js";
 import { autoTransferDue } from "./services/marketplaceTransitions.js";
 
@@ -26,3 +27,5 @@ autoTransferDue().catch((err) => console.error("Startup auto-transfer sweep fail
 cron.schedule("0 * * * *", () => {
   autoTransferDue().catch((err) => console.error("Scheduled auto-transfer sweep failed", err));
 });
+
+cron.schedule("*/15 * * * *", () => { void retryFailedCardImages(); });

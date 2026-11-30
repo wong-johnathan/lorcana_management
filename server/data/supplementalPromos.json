@@ -1,0 +1,1644 @@
+[
+  {
+    "productId": 616373,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Mickey Mouse",
+    "subtitle": "True Friend",
+    "cardNumber": "15",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Character",
+    "inkCost": 3,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 3,
+    "lore": 2,
+    "types": [
+      "Storyborn",
+      "Hero"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/616373_200w.jpg"
+  },
+  {
+    "productId": 636354,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Anna",
+    "subtitle": "Braving the Storm",
+    "cardNumber": "17",
+    "rarity": "Promo",
+    "color": "Sapphire",
+    "cardType": "Character",
+    "inkCost": 2,
+    "inkable": true,
+    "strength": 1,
+    "willpower": 4,
+    "lore": 1,
+    "types": [
+      "Dreamborn",
+      "Hero",
+      "Queen"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/636354_200w.jpg"
+  },
+  {
+    "productId": 647091,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Elsa",
+    "subtitle": "Queen Regent",
+    "cardNumber": "16",
+    "rarity": "Promo",
+    "color": "Amethyst",
+    "cardType": "Character",
+    "inkCost": 4,
+    "inkable": true,
+    "strength": 4,
+    "willpower": 4,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Queen",
+      "Sorcerer"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/647091_200w.jpg"
+  },
+  {
+    "productId": 653906,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Mickey Mouse - True Friend (Puzzle Promo)",
+    "subtitle": "",
+    "cardNumber": "36",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Character",
+    "inkCost": 3,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 3,
+    "lore": 2,
+    "types": [
+      "Storyborn",
+      "Hero"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/653906_200w.jpg"
+  },
+  {
+    "productId": 668573,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Donald Duck",
+    "subtitle": "Pie Slinger",
+    "cardNumber": "2",
+    "rarity": "Promo",
+    "color": "Ruby",
+    "cardType": "Character",
+    "inkCost": 5,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 6,
+    "lore": 1,
+    "types": [
+      "Floodborn",
+      "Hero",
+      "Knight"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/668573_200w.jpg"
+  },
+  {
+    "productId": 668575,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Stitch",
+    "subtitle": "Rock Star",
+    "cardNumber": "3",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Character",
+    "inkCost": 6,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 5,
+    "lore": 3,
+    "types": [
+      "Floodborn",
+      "Hero",
+      "Alien"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/668575_200w.jpg"
+  },
+  {
+    "productId": 672385,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Let It Go (Disney Lorcana Challenge)",
+    "subtitle": "",
+    "cardNumber": "10",
+    "rarity": "Promo",
+    "color": "Sapphire",
+    "cardType": "Action",
+    "inkCost": 5,
+    "inkable": true,
+    "strength": 0,
+    "willpower": 0,
+    "lore": 0,
+    "types": [
+      "Song"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/672385_200w.jpg"
+  },
+  {
+    "productId": 692488,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Buzz Lightyear",
+    "subtitle": "On the Way",
+    "cardNumber": "56",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Character",
+    "inkCost": 3,
+    "inkable": true,
+    "strength": 4,
+    "willpower": 1,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Captain",
+      "Toy"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/692488_200w.jpg"
+  },
+  {
+    "productId": 692489,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Buzz Lightyear",
+    "subtitle": "Space Ranger",
+    "cardNumber": "57",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Character",
+    "inkCost": 2,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 3,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Captain",
+      "Toy"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/692489_200w.jpg"
+  },
+  {
+    "productId": 692490,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Sulley",
+    "subtitle": "The New Boss",
+    "cardNumber": "58",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Character",
+    "inkCost": 5,
+    "inkable": false,
+    "strength": 4,
+    "willpower": 4,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Monster"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/692490_200w.jpg"
+  },
+  {
+    "productId": 692491,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Woody",
+    "subtitle": "Helping a Friend",
+    "cardNumber": "60",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Character",
+    "inkCost": 4,
+    "inkable": false,
+    "strength": 2,
+    "willpower": 4,
+    "lore": 2,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Toy"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/692491_200w.jpg"
+  },
+  {
+    "productId": 705078,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Morph",
+    "subtitle": "Little Imitator",
+    "cardNumber": "9",
+    "rarity": "Promo",
+    "color": "Amethyst",
+    "cardType": "Character",
+    "inkCost": 2,
+    "inkable": true,
+    "strength": 1,
+    "willpower": 2,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Alien",
+      "Ally"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/705078_200w.jpg"
+  },
+  {
+    "productId": 705079,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Randall Boggs",
+    "subtitle": "Scary Smart",
+    "cardNumber": "11",
+    "rarity": "Promo",
+    "color": "Sapphire",
+    "cardType": "Character",
+    "inkCost": 4,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 3,
+    "lore": 2,
+    "types": [
+      "Dreamborn",
+      "Villain",
+      "Monster"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/705079_200w.jpg"
+  },
+  {
+    "productId": 705080,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Meilin Lee",
+    "subtitle": "Lead Vocalist",
+    "cardNumber": "10",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Character",
+    "inkCost": 1,
+    "inkable": true,
+    "strength": 0,
+    "willpower": 3,
+    "lore": 1,
+    "types": [
+      "Dreamborn",
+      "Hero",
+      "Red Panda"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/705080_200w.jpg"
+  },
+  {
+    "productId": 705081,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "If I Didn't Have You",
+    "subtitle": "",
+    "cardNumber": "14",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Action",
+    "inkCost": 3,
+    "inkable": true,
+    "strength": 0,
+    "willpower": 0,
+    "lore": 0,
+    "types": [
+      "Song"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/705081_200w.jpg"
+  },
+  {
+    "productId": 705082,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Belle",
+    "subtitle": "Always Reading",
+    "cardNumber": "13",
+    "rarity": "Promo",
+    "color": "Sapphire",
+    "cardType": "Character",
+    "inkCost": 2,
+    "inkable": true,
+    "strength": 2,
+    "willpower": 3,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Princess"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/705082_200w.jpg"
+  },
+  {
+    "productId": 705083,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Tigger",
+    "subtitle": "Hunny Barbarian",
+    "cardNumber": "12",
+    "rarity": "Promo",
+    "color": "Ruby",
+    "cardType": "Character",
+    "inkCost": 4,
+    "inkable": true,
+    "strength": 5,
+    "willpower": 4,
+    "lore": 0,
+    "types": [
+      "Dreamborn",
+      "Ally",
+      "Tigger",
+      "Hunny"
+    ],
+    "foilTypes": [
+      "Silver"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/705083_200w.jpg"
+  },
+  {
+    "productId": 705084,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Rapunzel - Escaping the Tower (Store Championship Participant)",
+    "subtitle": "",
+    "cardNumber": "15",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Character",
+    "inkCost": 1,
+    "inkable": true,
+    "strength": 2,
+    "willpower": 1,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Princess"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/705084_200w.jpg"
+  },
+  {
+    "productId": 705085,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Rapunzel - Escaping the Tower (Store Championship)",
+    "subtitle": "",
+    "cardNumber": "16",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Character",
+    "inkCost": 1,
+    "inkable": true,
+    "strength": 2,
+    "willpower": 1,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Princess"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/705085_200w.jpg"
+  },
+  {
+    "productId": 705086,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Maleficent",
+    "subtitle": "Exultant Spellcaster",
+    "cardNumber": "4",
+    "rarity": "Promo",
+    "color": "Amethyst",
+    "cardType": "Character",
+    "inkCost": 1,
+    "inkable": true,
+    "strength": 2,
+    "willpower": 2,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Villain",
+      "Sorcerer"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/705086_200w.jpg"
+  },
+  {
+    "productId": 711443,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Rapunzel",
+    "subtitle": "Ethereal Protector",
+    "cardNumber": "2",
+    "rarity": "Promo",
+    "color": "Steel",
+    "cardType": "Character",
+    "inkCost": 3,
+    "inkable": false,
+    "strength": 3,
+    "willpower": 3,
+    "lore": 2,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Princess",
+      "Whisper"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/711443_200w.jpg"
+  },
+  {
+    "productId": 711485,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Pegasus",
+    "subtitle": "Searching High and Low",
+    "cardNumber": "15",
+    "rarity": "Promo",
+    "color": "Ruby",
+    "cardType": "Character",
+    "inkCost": 6,
+    "inkable": true,
+    "strength": 6,
+    "willpower": 7,
+    "lore": 1,
+    "types": [
+      "Dreamborn",
+      "Ally"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/711485_200w.jpg"
+  },
+  {
+    "productId": 711519,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Mother Knows Best",
+    "subtitle": "",
+    "cardNumber": "1",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Action",
+    "inkCost": 3,
+    "inkable": false,
+    "strength": 0,
+    "willpower": 0,
+    "lore": 0,
+    "types": [
+      "Song"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/711519_200w.jpg"
+  },
+  {
+    "productId": 711520,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Mother Knows Best (Foil)",
+    "subtitle": "",
+    "cardNumber": "13",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Action",
+    "inkCost": 3,
+    "inkable": false,
+    "strength": 0,
+    "willpower": 0,
+    "lore": 0,
+    "types": [
+      "Song"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/711520_200w.jpg"
+  },
+  {
+    "productId": 712024,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Stand Out",
+    "subtitle": "",
+    "cardNumber": "15",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Action",
+    "inkCost": 3,
+    "inkable": true,
+    "strength": 0,
+    "willpower": 0,
+    "lore": 0,
+    "types": [
+      "Song"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/712024_200w.jpg"
+  },
+  {
+    "productId": 712025,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Down in New Orleans",
+    "subtitle": "",
+    "cardNumber": "16",
+    "rarity": "Promo",
+    "color": "Sapphire",
+    "cardType": "Action",
+    "inkCost": 6,
+    "inkable": false,
+    "strength": 0,
+    "willpower": 0,
+    "lore": 0,
+    "types": [
+      "Song"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/712025_200w.jpg"
+  },
+  {
+    "productId": 712026,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "The Headless Horseman",
+    "subtitle": "Cursed Rider",
+    "cardNumber": "17",
+    "rarity": "Promo",
+    "color": "Steel",
+    "cardType": "Character",
+    "inkCost": 8,
+    "inkable": true,
+    "strength": 5,
+    "willpower": 7,
+    "lore": 2,
+    "types": [
+      "Floodborn",
+      "Villain"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/712026_200w.jpg"
+  },
+  {
+    "productId": 712027,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Tinker Bell",
+    "subtitle": "Insistent Fairy",
+    "cardNumber": "18",
+    "rarity": "Promo",
+    "color": "Ruby",
+    "cardType": "Character",
+    "inkCost": 2,
+    "inkable": true,
+    "strength": 1,
+    "willpower": 1,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Ally",
+      "Fairy"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/712027_200w.jpg"
+  },
+  {
+    "productId": 712042,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Mickey Mouse",
+    "subtitle": "Amber Champion",
+    "cardNumber": "6",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Character",
+    "inkCost": 4,
+    "inkable": true,
+    "strength": 2,
+    "willpower": 5,
+    "lore": 1,
+    "types": [
+      "Dreamborn",
+      "Hero"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/712042_200w.jpg"
+  },
+  {
+    "productId": 712043,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Buzz Lightyear - Providing Cover (Magical Places Promo)",
+    "subtitle": "",
+    "cardNumber": "8",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Character",
+    "inkCost": 4,
+    "inkable": false,
+    "strength": 4,
+    "willpower": 2,
+    "lore": 2,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Captain",
+      "Toy"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/712043_200w.jpg"
+  },
+  {
+    "productId": 712044,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Elsa - The Fifth Spirit (Magical Places Promo)",
+    "subtitle": "",
+    "cardNumber": "7",
+    "rarity": "Promo",
+    "color": "Amethyst",
+    "cardType": "Character",
+    "inkCost": 5,
+    "inkable": true,
+    "strength": 2,
+    "willpower": 5,
+    "lore": 1,
+    "types": [
+      "Dreamborn",
+      "Hero",
+      "Queen",
+      "Sorcerer"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/712044_200w.jpg"
+  },
+  {
+    "productId": 714566,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Stand Out (Foil)",
+    "subtitle": "",
+    "cardNumber": "11",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Action",
+    "inkCost": 3,
+    "inkable": true,
+    "strength": 0,
+    "willpower": 0,
+    "lore": 0,
+    "types": [
+      "Song"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/714566_200w.jpg"
+  },
+  {
+    "productId": 718568,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Minnie Mouse",
+    "subtitle": "Amethyst Champion",
+    "cardNumber": "20",
+    "rarity": "Promo",
+    "color": "Amethyst",
+    "cardType": "Character",
+    "inkCost": 4,
+    "inkable": true,
+    "strength": 2,
+    "willpower": 3,
+    "lore": 2,
+    "types": [
+      "Dreamborn",
+      "Hero"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/718568_200w.jpg"
+  },
+  {
+    "productId": 718571,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Ursula - Deceiver (Foil)",
+    "subtitle": "",
+    "cardNumber": "14",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Character",
+    "inkCost": 2,
+    "inkable": true,
+    "strength": 1,
+    "willpower": 3,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Villain",
+      "Sorcerer"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/718571_200w.jpg"
+  },
+  {
+    "productId": 718574,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Be Prepared (Foil)",
+    "subtitle": "",
+    "cardNumber": "15",
+    "rarity": "Promo",
+    "color": "Ruby",
+    "cardType": "Action",
+    "inkCost": 7,
+    "inkable": false,
+    "strength": 0,
+    "willpower": 0,
+    "lore": 0,
+    "types": [
+      "Song"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/718574_200w.jpg"
+  },
+  {
+    "productId": 718584,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Gaston",
+    "subtitle": "Superior Archer",
+    "cardNumber": "4",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Character",
+    "inkCost": 5,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 4,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Villain"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/718584_200w.jpg"
+  },
+  {
+    "productId": 719967,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Sulley",
+    "subtitle": "Protective Monster",
+    "cardNumber": "18",
+    "rarity": "Promo",
+    "color": "Ruby",
+    "cardType": "Character",
+    "inkCost": 3,
+    "inkable": true,
+    "strength": 2,
+    "willpower": 5,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Monster"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/719967_200w.jpg"
+  },
+  {
+    "productId": 719968,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Violet Parr",
+    "subtitle": "Super Resilient",
+    "cardNumber": "19",
+    "rarity": "Promo",
+    "color": "Steel",
+    "cardType": "Character",
+    "inkCost": 5,
+    "inkable": true,
+    "strength": 4,
+    "willpower": 4,
+    "lore": 2,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Super"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/719968_200w.jpg"
+  },
+  {
+    "productId": 722990,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Nick Wilde",
+    "subtitle": "Inquisitive Harbormaster",
+    "cardNumber": "9",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Character",
+    "inkCost": 6,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 5,
+    "lore": 3,
+    "types": [
+      "Dreamborn",
+      "Ally",
+      "Detective"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/722990_200w.jpg"
+  },
+  {
+    "productId": 722992,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Merlin",
+    "subtitle": "Ink Drop Tinkerer",
+    "cardNumber": "10",
+    "rarity": "Promo",
+    "color": "Amethyst",
+    "cardType": "Character",
+    "inkCost": 7,
+    "inkable": false,
+    "strength": 6,
+    "willpower": 8,
+    "lore": 3,
+    "types": [
+      "Dreamborn",
+      "Sorcerer",
+      "Mentor"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/722992_200w.jpg"
+  },
+  {
+    "productId": 722993,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Above the Crowd",
+    "subtitle": "",
+    "cardNumber": "11",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Action",
+    "inkCost": 5,
+    "inkable": true,
+    "strength": 0,
+    "willpower": 0,
+    "lore": 0,
+    "types": [
+      "Song"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/722993_200w.jpg"
+  },
+  {
+    "productId": 722994,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Goofy",
+    "subtitle": "Dancing Superstar",
+    "cardNumber": "12",
+    "rarity": "Promo",
+    "color": "Ruby",
+    "cardType": "Character",
+    "inkCost": 5,
+    "inkable": true,
+    "strength": 5,
+    "willpower": 4,
+    "lore": 2,
+    "types": [
+      "Dreamborn",
+      "Hero"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/722994_200w.jpg"
+  },
+  {
+    "productId": 722996,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Berlioz",
+    "subtitle": "Tiny Rascal",
+    "cardNumber": "14",
+    "rarity": "Promo",
+    "color": "Steel",
+    "cardType": "Character",
+    "inkCost": 1,
+    "inkable": true,
+    "strength": 0,
+    "willpower": 1,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Ally"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/722996_200w.jpg"
+  },
+  {
+    "productId": 722997,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Everyone Knows Juanita",
+    "subtitle": "",
+    "cardNumber": "1",
+    "rarity": "Promo",
+    "color": "Amethyst",
+    "cardType": "Action",
+    "inkCost": 5,
+    "inkable": false,
+    "strength": 0,
+    "willpower": 0,
+    "lore": 0,
+    "types": [
+      "Song"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/722997_200w.jpg"
+  },
+  {
+    "productId": 722998,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Tramp",
+    "subtitle": "Quick on His Feet",
+    "cardNumber": "2",
+    "rarity": "Promo",
+    "color": "Ruby",
+    "cardType": "Character",
+    "inkCost": 2,
+    "inkable": true,
+    "strength": 2,
+    "willpower": 2,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Hero"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/722998_200w.jpg"
+  },
+  {
+    "productId": 722999,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Arthur",
+    "subtitle": "Novice Blacksmith",
+    "cardNumber": "3",
+    "rarity": "Promo",
+    "color": "Steel",
+    "cardType": "Character",
+    "inkCost": 2,
+    "inkable": true,
+    "strength": 2,
+    "willpower": 3,
+    "lore": 1,
+    "types": [
+      "Dreamborn",
+      "Hero"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/722999_200w.jpg"
+  },
+  {
+    "productId": 723000,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Minnie Mouse",
+    "subtitle": "Urban Visionary",
+    "cardNumber": "4",
+    "rarity": "Promo",
+    "color": "Sapphire",
+    "cardType": "Character",
+    "inkCost": 8,
+    "inkable": true,
+    "strength": 6,
+    "willpower": 6,
+    "lore": 3,
+    "types": [
+      "Dreamborn",
+      "Hero"
+    ],
+    "foilTypes": [
+      "Silver"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/723000_200w.jpg"
+  },
+  {
+    "productId": 723001,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Baymax",
+    "subtitle": "Lab Assistant",
+    "cardNumber": "5",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Character",
+    "inkCost": 4,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 4,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Robot",
+      "Super"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/723001_200w.jpg"
+  },
+  {
+    "productId": 723002,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Nick Wilde",
+    "subtitle": "Providing Backup",
+    "cardNumber": "5",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Character",
+    "inkCost": 2,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 2,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Ally",
+      "Detective"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/723002_200w.jpg"
+  },
+  {
+    "productId": 723031,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Be Our Guest",
+    "subtitle": "",
+    "cardNumber": "1",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Action",
+    "inkCost": 2,
+    "inkable": true,
+    "strength": 0,
+    "willpower": 0,
+    "lore": 0,
+    "types": [
+      "Song"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/723031_200w.jpg"
+  },
+  {
+    "productId": 723034,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Mrs. Potts",
+    "subtitle": "Enchanted Teapot",
+    "cardNumber": "2",
+    "rarity": "Promo",
+    "color": "Amethyst",
+    "cardType": "Character",
+    "inkCost": 4,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 4,
+    "lore": 2,
+    "types": [
+      "Storyborn",
+      "Ally"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/723034_200w.jpg"
+  },
+  {
+    "productId": 723035,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Belle",
+    "subtitle": "Hidden Archer",
+    "cardNumber": "3",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Character",
+    "inkCost": 5,
+    "inkable": false,
+    "strength": 3,
+    "willpower": 3,
+    "lore": 3,
+    "types": [
+      "Floodborn",
+      "Hero",
+      "Princess"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/723035_200w.jpg"
+  },
+  {
+    "productId": 723036,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Lumiere",
+    "subtitle": "Fiery Friend",
+    "cardNumber": "4",
+    "rarity": "Promo",
+    "color": "Ruby",
+    "cardType": "Character",
+    "inkCost": 2,
+    "inkable": true,
+    "strength": 2,
+    "willpower": 2,
+    "lore": 1,
+    "types": [
+      "Dreamborn",
+      "Ally"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/723036_200w.jpg"
+  },
+  {
+    "productId": 723037,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Gaston",
+    "subtitle": "Intellectual Powerhouse",
+    "cardNumber": "5",
+    "rarity": "Promo",
+    "color": "Sapphire",
+    "cardType": "Character",
+    "inkCost": 6,
+    "inkable": false,
+    "strength": 4,
+    "willpower": 4,
+    "lore": 3,
+    "types": [
+      "Floodborn",
+      "Villain"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/723037_200w.jpg"
+  },
+  {
+    "productId": 723038,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Beast",
+    "subtitle": "Tragic Hero",
+    "cardNumber": "6",
+    "rarity": "Promo",
+    "color": "Steel",
+    "cardType": "Character",
+    "inkCost": 5,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 5,
+    "lore": 2,
+    "types": [
+      "Floodborn",
+      "Hero",
+      "Prince"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/723038_200w.jpg"
+  },
+  {
+    "productId": 732601,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Beast - Snowfield Troublemaker (1/PD1)",
+    "subtitle": "",
+    "cardNumber": "1",
+    "rarity": "Promo",
+    "color": "Ruby",
+    "cardType": "Character",
+    "inkCost": 2,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 1,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Prince"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/732601_200w.jpg"
+  },
+  {
+    "productId": 733378,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Madam Mim",
+    "subtitle": "Resourceful Trickster",
+    "cardNumber": "5",
+    "rarity": "Promo",
+    "color": "Amethyst",
+    "cardType": "Character",
+    "inkCost": 8,
+    "inkable": true,
+    "strength": 7,
+    "willpower": 5,
+    "lore": 3,
+    "types": [
+      "Dreamborn",
+      "Villain",
+      "Sorcerer"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/733378_200w.jpg"
+  },
+  {
+    "productId": 733751,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Gaston - Superior Archer (Foil)",
+    "subtitle": "",
+    "cardNumber": "16",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Character",
+    "inkCost": 5,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 4,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Villain"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/733751_200w.jpg"
+  },
+  {
+    "productId": 734009,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Be Prepared",
+    "subtitle": "",
+    "cardNumber": "3",
+    "rarity": "Promo",
+    "color": "Ruby",
+    "cardType": "Action",
+    "inkCost": 7,
+    "inkable": false,
+    "strength": 0,
+    "willpower": 0,
+    "lore": 0,
+    "types": [
+      "Song"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/734009_200w.jpg"
+  },
+  {
+    "productId": 734014,
+    "groupId": 23234,
+    "setName": "Disney Lorcana Promo Cards",
+    "name": "Ursula",
+    "subtitle": "Deceiver",
+    "cardNumber": "2",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Character",
+    "inkCost": 2,
+    "inkable": true,
+    "strength": 1,
+    "willpower": 3,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Villain",
+      "Sorcerer"
+    ],
+    "foilTypes": [
+      "None"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/734014_200w.jpg"
+  },
+  {
+    "productId": 711353,
+    "groupId": 17690,
+    "setName": "D23 Promos",
+    "name": "Angel",
+    "subtitle": "Siren Singer",
+    "cardNumber": "10",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Character",
+    "inkCost": 2,
+    "inkable": true,
+    "strength": 2,
+    "willpower": 2,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Alien",
+      "Ally"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/711353_200w.jpg"
+  },
+  {
+    "productId": 711355,
+    "groupId": 17690,
+    "setName": "D23 Promos",
+    "name": "Pocahontas",
+    "subtitle": "Following the Wind",
+    "cardNumber": "11",
+    "rarity": "Promo",
+    "color": "Amethyst",
+    "cardType": "Character",
+    "inkCost": 2,
+    "inkable": false,
+    "strength": 3,
+    "willpower": 2,
+    "lore": 1,
+    "types": [
+      "Dreamborn",
+      "Hero",
+      "Princess"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/711355_200w.jpg"
+  },
+  {
+    "productId": 711358,
+    "groupId": 17690,
+    "setName": "D23 Promos",
+    "name": "Mushu",
+    "subtitle": "Stealthy Dragon",
+    "cardNumber": "12",
+    "rarity": "Promo",
+    "color": "Emerald",
+    "cardType": "Character",
+    "inkCost": 3,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 2,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Dragon",
+      "Ally"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/711358_200w.jpg"
+  },
+  {
+    "productId": 711359,
+    "groupId": 17690,
+    "setName": "D23 Promos",
+    "name": "Judy Hopps",
+    "subtitle": "Uncovering Clues",
+    "cardNumber": "14",
+    "rarity": "Promo",
+    "color": "Sapphire",
+    "cardType": "Character",
+    "inkCost": 4,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 3,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Detective"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/711359_200w.jpg"
+  },
+  {
+    "productId": 711360,
+    "groupId": 17690,
+    "setName": "D23 Promos",
+    "name": "Mr. Incredible",
+    "subtitle": "Taking Out the Trash",
+    "cardNumber": "15",
+    "rarity": "Promo",
+    "color": "Steel",
+    "cardType": "Character",
+    "inkCost": 4,
+    "inkable": true,
+    "strength": 4,
+    "willpower": 4,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Super"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/711360_200w.jpg"
+  },
+  {
+    "productId": 711361,
+    "groupId": 17690,
+    "setName": "D23 Promos",
+    "name": "Hector Rivera",
+    "subtitle": "Gone to Pieces",
+    "cardNumber": "13",
+    "rarity": "Promo",
+    "color": "Ruby",
+    "cardType": "Character",
+    "inkCost": 4,
+    "inkable": true,
+    "strength": 5,
+    "willpower": 3,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Mentor"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/711361_200w.jpg"
+  },
+  {
+    "productId": 711367,
+    "groupId": 17690,
+    "setName": "D23 Promos",
+    "name": "Woody",
+    "subtitle": "Leader of the Toys",
+    "cardNumber": "9",
+    "rarity": "Promo",
+    "color": "Amber",
+    "cardType": "Character",
+    "inkCost": 4,
+    "inkable": true,
+    "strength": 3,
+    "willpower": 4,
+    "lore": 1,
+    "types": [
+      "Storyborn",
+      "Hero",
+      "Toy"
+    ],
+    "foilTypes": [
+      "Lava"
+    ],
+    "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/711367_200w.jpg"
+  }
+]

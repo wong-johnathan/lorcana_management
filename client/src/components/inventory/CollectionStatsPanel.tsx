@@ -1,10 +1,6 @@
+import { displayUsd } from "../../utils/currency";
 import type { InventoryStats } from "../../types";
 import CollectionSetBreakdown from "./CollectionSetBreakdown";
-
-const currencyFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
 
 interface CollectionStatsPanelProps {
   stats: InventoryStats;
@@ -30,7 +26,7 @@ export default function CollectionStatsPanel({ stats }: CollectionStatsPanelProp
         <StatCard label="Total Cards" value={stats.totalCards} />
         <StatCard
           label="Total Value"
-          value={currencyFormatter.format(stats.totalValue ?? 0)}
+          value={displayUsd(stats.totalValue ?? 0, true)}
           valueClassName="text-emerald-400"
           note={
             missingPriceCount > 0

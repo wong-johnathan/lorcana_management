@@ -121,6 +121,12 @@ export async function upsertCards(
   const { cards, sets: setMap } = data;
   let seeded = 0;
   let failed = 0;
+  const linkedIds = cards.flatMap(card => card.externalLinks?.tcgPlayerId ? [card.externalLinks.tcgPlayerId] : []);
+  const supplementalRows = linkedIds.length ? await prisma.card.findMany({
+    where: { externalId: { lt: 0 }, tcgPlayerId: { in: linkedIds } },
+    select: { id: true, externalId: true, tcgPlayerId: true },
+  }) : [];
+  const supplementalById = new Map((supplementalRows ?? []).map(row => [row.externalId, row]));
 
   for (let i = 0; i < cards.length; i++) {
     const card = cards[i];
@@ -131,6 +137,23 @@ export async function upsertCards(
 
     try {
       const cardData = toCardData(card, setMap);
+      // Only check supplemental matches for catalog records with a linked
+      // product. If a canonical row already exists, do not merge or delete
+      // either printing automatically.
+      const linkedId = cardData.tcgPlayerId;
+      if (linkedId) {
+        const supplemental = supplementalById.get(-linkedId);
+        if (supplemental?.tcgPlayerId === linkedId) {
+          const canonical = await prisma.card.findUnique({ where: { externalId: card.id }, select: { id: true } });
+          if (!canonical) {
+            await prisma.card.update({ where: { id: supplemental.id }, data: { externalId: card.id, ...cardData } });
+            supplementalById.delete(-linkedId);
+            seeded++;
+            onProgress?.(card, i, cards.length);
+            continue;
+          }
+        }
+      }
       await prisma.card.upsert({
         where: { externalId: card.id },
         create: { externalId: card.id, ...cardData },

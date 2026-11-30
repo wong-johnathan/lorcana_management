@@ -1,3 +1,4 @@
+import { displayUsd, getDisplayQuote } from "../utils/currency";
 import type { CardPrice } from "../types";
 import { formatTimeAgo } from "../utils/format";
 
@@ -7,7 +8,7 @@ interface CardPriceTableProps {
 }
 
 function fmt(value: number | null): string {
-  return value != null ? `$${value.toFixed(2)}` : "—";
+  return value != null ? displayUsd(value) : "—";
 }
 
 export default function CardPriceTable({ prices, compact }: CardPriceTableProps) {
@@ -42,7 +43,7 @@ export default function CardPriceTable({ prices, compact }: CardPriceTableProps)
         </tbody>
       </table>
       <div className={`${cellPad} text-[10px] text-gray-600 border-t border-gray-700/50`}>
-        Updated {formatTimeAgo(sorted[0].updatedAt)}
+        Updated {formatTimeAgo(sorted[0].updatedAt)}{getDisplayQuote() && " · Converted from USD using Frankfurter (" + getDisplayQuote()!.date + ")"}
       </div>
     </div>
   );

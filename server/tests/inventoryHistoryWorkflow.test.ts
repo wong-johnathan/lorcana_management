@@ -78,6 +78,37 @@ function fixture(entries = [holding()]) {
 beforeEach(() => { resetPrismaMock(); vi.spyOn(console, "error").mockImplementation(() => undefined); });
 
 describe("persisted preview/undo API composition (Prisma boundary fixture)", () => {
+  it("previews, commits and undoes multiple exact variant edits atomically", async () => {
+    const state = fixture([holding(), holding("second", 2, 0, 0)]);
+    const edits = [
+      { cardId: "card", before: { quantity: 5, foilQuantity: 2, holofoilQuantity: 1 }, after: { quantity: 25, foilQuantity: 0, holofoilQuantity: 4 } },
+      { cardId: "second", before: { quantity: 2, foilQuantity: 0, holofoilQuantity: 0 }, after: zero },
+    ];
+    const preview = (await call("post", "/previews").send({ action: "EDIT", edits }).expect(200)).body;
+    expect(preview.changedCards).toBe(2);
+    expect(state.entries).toHaveLength(2);
+    const receipt = (await call("post", `/previews/${preview.id}/commit`).send({}).expect(200)).body;
+    expect(receipt.operation).toMatchObject({ type: "UPDATE", changedCards: 2, undoable: true });
+    expect(state.entries).toHaveLength(1);
+    expect(state.entries[0]).toMatchObject(edits[0].after);
+    await call("post", `/activity/${receipt.operation.id}/undo`).send({}).expect(200);
+    expect(state.entries).toHaveLength(2);
+    expect(state.entries[0]).toMatchObject(edits[0].before);
+  });
+  it("refuses invalid, duplicate, stale, and reserved quantities before bulk mutation", async () => {
+    const state = fixture();
+    const edit = { cardId: "card", before: { quantity: 5, foilQuantity: 2, holofoilQuantity: 1 }, after: zero };
+    for (const edits of [undefined, [null], [edit,edit], [{...edit,before:null}], [{...edit,after:{quantity:2}}], [{...edit,after:{...zero,quantity:-1}}]]) {
+      await call("post", "/previews").send({ action: "EDIT", edits }).expect(400);
+    }
+    await call("post", "/previews").send({ action: "EDIT", edits: [{...edit, cardId:"missing"}] }).expect(404);
+    await call("post", "/previews").send({ action: "EDIT", edits: [{...edit,before:zero}] }).expect(409);
+    state.listings = [{cardId:"card",variant:"normal",quantity:1}];
+    const preview = (await call("post", "/previews").send({action:"EDIT",edits:[edit]}).expect(200)).body;
+    expect(preview.canExecute).toBe(false);
+    await call("post", `/previews/${preview.id}/commit`).send({}).expect(409);
+    expect(state.operations).toHaveLength(0);
+  });
   it("marks TRIM blocked when current finishes cannot retain the proposed foil counts", async () => {
     const state = fixture();
     state.entries[0].card.foilTypes = ["None"];

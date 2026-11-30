@@ -1,3 +1,4 @@
+import { displayUsd } from "../utils/currency";
 import { useState } from "react";
 import type { Card, MasterSetPriceField } from "../types";
 import {
@@ -6,7 +7,7 @@ import {
   type InventoryVariant,
   totalInventoryCount,
 } from "../utils/cardVariants";
-import { cardImageUrl } from "../utils/cardImages";
+import { cardImageUrl, fallbackCardImage } from "../utils/cardImages";
 
 interface CardGridPriceContext {
   variant: string;
@@ -207,7 +208,7 @@ export default function CardGrid({
             <div className="relative">
               {card.imageUrl ? (
                 <img
-                  src={cardImageUrl(card)}
+                  src={cardImageUrl(card)} onError={e => fallbackCardImage(e, card)}
                   alt={`${card.name} - ${card.subtitle}`}
                   className="w-full aspect-[2/3] object-cover"
                   loading="lazy"
@@ -234,7 +235,7 @@ export default function CardGrid({
 
               {marketPrice != null && (
                 <div className="absolute bottom-1 right-1 bg-emerald-600 text-white text-xs font-bold px-1.5 py-0.5 rounded">
-                  ${marketPrice.toFixed(2)}
+                  {displayUsd(marketPrice)}
                 </div>
               )}
 

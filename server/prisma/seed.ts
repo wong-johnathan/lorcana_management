@@ -1,3 +1,4 @@
+import { seedSupplementalPromos } from "./supplementalPromos.js";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { parseData, upsertCards } from "../src/services/cardSync.js";
@@ -27,6 +28,7 @@ async function main() {
   });
 
   console.log(`Done! Seeded ${result.seeded} cards.`);
+  await seedSupplementalPromos();
 }
 
 main()

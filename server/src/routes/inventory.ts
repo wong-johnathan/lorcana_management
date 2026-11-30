@@ -234,7 +234,7 @@ inventoryRouter.post("/activity/:id/undo", async (req: AuthRequest, res: Respons
   try { res.json(await history.undo(req.user!.userId, req.params.id as string)); } catch (error) { inventoryError(res, error); }
 });
 inventoryRouter.post("/previews", async (req: AuthRequest, res: Response) => {
-  try { res.json(await history.createPreview(req.user!.userId, req.body?.action)); } catch (error) { inventoryError(res, error); }
+  try { res.json(await history.createPreview(req.user!.userId, req.body?.action, req.body?.edits)); } catch (error) { inventoryError(res, error); }
 });
 inventoryRouter.get("/previews/:id", async (req: AuthRequest, res: Response) => {
   try { res.json(await history.preview(req.user!.userId, req.params.id as string, req.query)); } catch (error) { inventoryError(res, error); }

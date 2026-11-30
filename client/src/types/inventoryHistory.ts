@@ -2,7 +2,7 @@ import type { Card, InventoryCountSet } from "./index";
 
 export type InventoryOperationType = "ADD" | "UPDATE" | "REMOVE" | "TRIM" | "WIPE" | "SALE" | "PURCHASE" | "UNDO";
 export type InventoryOperationSource = "MANUAL" | "MARKETPLACE" | "SYSTEM";
-export type InventoryBulkAction = "TRIM" | "WIPE";
+export type InventoryBulkAction = "TRIM" | "WIPE" | "EDIT";
 export interface InventoryPageInfo { page: number; limit: number; total: number; totalPages: number }
 export interface InventoryOperation {
   id: string;

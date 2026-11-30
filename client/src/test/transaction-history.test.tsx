@@ -632,7 +632,7 @@ describe("SettingsPage transaction history", () => {
       renderHistory("buyer_1");
       await expandHistory();
 
-      expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
+      expect(await screen.findByText("Page 1 of 3")).toBeInTheDocument();
       expect(entryCardNames()).toEqual(["Card 1", "Card 2", "Card 3", "Card 4", "Card 5"]);
     });
   });

@@ -404,3 +404,49 @@ test("user edits public profile and shared collection profile tab only shows vis
   await expect(page.getByText("john@example.com")).toHaveCount(0);
   await expect(page.getByText("+6599999999")).toHaveCount(0);
 });
+
+test("collector workspace previews inventory edits and tracks completion on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    localStorage.setItem("token", "header." + btoa(JSON.stringify({ exp: Math.floor(Date.now()/1000)+3600 })) + ".signature");
+    localStorage.setItem("user", JSON.stringify({ id: "user_1", username: "collector" }));
+  });
+  const zero = { quantity: 0, foilQuantity: 0, holofoilQuantity: 0 };
+  const before = { ...zero, quantity: 1 };
+  let counts = before;
+  let staged = before;
+  let commits = 0;
+  await page.route("**/api/collector", route => route.fulfill({ json: {
+    cards: [{...card, imageObjectKey:null}], entries: [{ cardId: card.id, ...counts }], plans: [], ledger: [], policy: null, overrides: [],
+  } }));
+  await page.route("**/api/collector/history", route => route.fulfill({ json: { points: [], movers: [], comparison: null, changes: [] } }));
+  await page.route("**/api/collector/rates", route => route.fulfill({ json: { date: new Date().toISOString().slice(0,10), rates: { USD:1, SGD:1.3 }, stale: false } }));
+  await page.route("**/api/inventory/previews", async route => {
+    const body = route.request().postDataJSON();
+    expect(body.action).toBe("EDIT");
+    expect(body.edits[0].before).toEqual(before);
+    staged = body.edits[0].after;
+    return route.fulfill({ json: { id:"p1", action:"EDIT", expiresAt:new Date(Date.now()+600000).toISOString(), inventoryRevision:0, canExecute:true, blockedReason:null, changedCards:1, removedCounts:zero, beforeTotals:before, afterTotals:staged, items:[{id:"item",cardId:card.id,card,before,after:staged,delta:{...zero,quantity:staged.quantity-1}}], pagination:{page:1,limit:50,total:1,totalPages:1},committed:false,committedOperationId:null } });
+  });
+  await page.route("**/api/inventory/previews/p1/commit", route => {
+    commits++; counts=staged;
+    return route.fulfill({json:{operation:null,replayed:false,changedCards:1,removedCounts:zero}});
+  });
+  await page.goto("/collector");
+  await expect(page.getByRole("heading",{name:"Collector workspace"})).toBeVisible();
+  await page.getByLabel("Display currency").selectOption("SGD");
+  await expect(page.getByText(/SGD.*5.20/).first()).toBeVisible();
+  await page.getByRole("button",{name:"Completion",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Missing cards"})).toBeVisible();
+  await page.getByRole("button",{name:"Bulk edit",exact:true}).click();
+  await page.getByRole("textbox",{name:"Mickey Mouse – Brave Little Tailor Normal"}).fill("25");
+  await page.getByRole("button",{name:"Review changes"}).click();
+  await expect(page.getByRole("button",{name:"Confirm inventory changes"})).toBeVisible();
+  expect(commits).toBe(0);
+  await page.getByRole("button",{name:"Confirm inventory changes"}).click();
+  await expect(page.getByText(/Saved 1 cards/)).toBeVisible();
+  expect(commits).toBe(1);
+  expect(counts.quantity).toBe(25);
+  const width = await page.evaluate(() => ({ content: document.documentElement.scrollWidth, viewport: innerWidth }));
+  expect(width.content).toBeLessThanOrEqual(width.viewport);
+});

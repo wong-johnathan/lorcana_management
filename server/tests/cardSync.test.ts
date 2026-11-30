@@ -102,6 +102,14 @@ describe("upsertCards inkable on create and update (AC-FILT-2.1/2.2)", () => {
     resetPrismaMock();
   });
 
+  it("adopts a supplemental promo in place when canonical data arrives", async () => {
+    prismaMock.card.findMany.mockResolvedValueOnce([{id:"promo-row",externalId:-777,tcgPlayerId:777}]);
+    prismaMock.card.findUnique.mockResolvedValueOnce(null);
+    const data = { sets: setMap, cards: [makeCard({ externalLinks: { tcgPlayerId: 777 } })] };
+    expect(await upsertCards(data)).toEqual({ seeded: 1, failed: 0 });
+    expect(prismaMock.card.update).toHaveBeenCalledWith({where:{id:"promo-row"},data:expect.objectContaining({externalId:100,tcgPlayerId:777})});
+    expect(prismaMock.card.upsert).not.toHaveBeenCalled();
+  });
   it("writes inkable:true on both create and update for inkwell:true", async () => {
     prismaMock.card.upsert.mockResolvedValue({ id: "db_1" });
     const data: LorcanaData = { sets: setMap, cards: [makeCard({ inkwell: true })] };

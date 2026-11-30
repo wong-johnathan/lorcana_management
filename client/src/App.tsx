@@ -2,6 +2,8 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
 import Layout from "./components/Layout";
 import LoginPage from "./pages/LoginPage";
+import { lazy, Suspense } from "react";
+const CollectorPage = lazy(() => import("./pages/CollectorPage"));
 import InventoryPage from "./pages/InventoryPage";
 import DatabasePage from "./pages/DatabasePage";
 import SettingsPage from "./pages/SettingsPage";
@@ -50,6 +52,7 @@ export default function App() {
         {user ? (
           <>
             <Route path="/inventory" element={<InventoryPage />} />
+            <Route path="/collector" element={<Suspense fallback={<div className="p-4">Loading collector workspace…</div>}><CollectorPage /></Suspense>} />
             <Route path="/profile" element={<SettingsPage />} />
             <Route path="/settings" element={<Navigate to="/profile" replace />} />
           </>
