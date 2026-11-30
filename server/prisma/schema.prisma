@@ -498,3 +498,20 @@ model CollectorLedger {
 
   @@index([userId, occurredAt])
 }
+
+// Shared public-market research, protected by authenticated API. No personal
+// inventory, identity, or private advisor data is persisted in these reports.
+model MarketIntelligenceReport {
+  key          String   @id
+  kind         String
+  runId        Int?
+  cardId       String?
+  variant      String?
+  status       String
+  payload      Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([kind, runId])
+  @@index([cardId, variant, updatedAt])
+}

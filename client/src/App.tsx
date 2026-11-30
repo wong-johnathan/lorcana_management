@@ -3,6 +3,7 @@ import { useAuth } from "./context/AuthContext";
 import Layout from "./components/Layout";
 import LoginPage from "./pages/LoginPage";
 import { lazy, Suspense } from "react";
+const IntelligencePage = lazy(() => import("./pages/IntelligencePage"));
 const CollectorPage = lazy(() => import("./pages/CollectorPage"));
 import InventoryPage from "./pages/InventoryPage";
 import DatabasePage from "./pages/DatabasePage";
@@ -49,6 +50,7 @@ export default function App() {
         <Route path="/marketplace/sell/:id/edit" element={<MarketplaceEditListingPage />} />
         <Route path="/marketplace/transactions" element={<MarketplaceTransactionsPage />} />
         <Route path="/collection/:userId" element={<PublicCollectionPage />} />
+        <Route path="/intelligence" element={user ? <Suspense fallback={<div className="p-4">Loading market intelligence…</div>}><IntelligencePage /></Suspense> : <Navigate to="/login" replace />} />
         {user ? (
           <>
             <Route path="/inventory" element={<InventoryPage />} />

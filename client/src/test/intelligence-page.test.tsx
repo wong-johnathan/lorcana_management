@@ -1,0 +1,76 @@
+import { render,screen,waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach,describe,it,expect,vi } from "vitest";
+import IntelligencePage from "../pages/IntelligencePage";
+import type { AdvisorResult, CardResearch, IntelCard, Opportunity, Overview, ReportView, Technical } from "../types/intelligence";
+import { intelligence } from "../services/api";
+vi.mock("../context/AuthContext",()=>({useAuth:()=>({user:{id:"user",username:"collector"}})}));
+vi.mock("../services/api",()=>({intelligence:{overview:vi.fn(),opportunities:vi.fn(),search:vi.fn(),card:vi.fn(),research:vi.fn(),briefing:vi.fn(),advisor:vi.fn()}}));
+const now="2026-11-30T00:00:00Z";
+const card:IntelCard={id:"a",name:"Elsa",subtitle:"Spirit",cardNumber:"1/204",setName:"First",setCode:"1",rarity:"Enchanted",foilTypes:["None","Lava"],imageUrl:""};
+const changes=[1,7,30,90].map(days=>({days,from:"2026-11-01T00:00:00Z",change:days===90?null:7}));
+const technical:Technical={price:20,sourceUpdatedAt:now,observations:20,changes,low:15,high:25,average7:20,average30:21,median30:25,volatility:4,drawdown:-20,relative7:1};
+const payload={summary:{text:"Cited collector interest",sources:["S1"]},positives:[{text:"Positive source",sources:["S1"]}],risks:[],catalysts:[],sentiment:{score:75,confidence:"Low",samples:[{source:"S1",rating:1,reason:"Positive"}]},pillars:[{key:"scarcity",label:"Scarcity",weight:25,score:80,reason:"Metadata proxy",sources:[]}],fundamentalScore:82,fundamentalCoverage:75,evidence:[{id:"S1",title:"Example source",url:"https://source.test/1",domain:"source.test",category:"Community",retrievedAt:now,publishedAt:null,excerpt:"Public excerpt"}],sourceUpdatedAt:now,generatedAt:now,confidence:"Medium"};
+const report:ReportView={status:"COMPLETED",updatedAt:now,payload};
+const none:ReportView={status:"NONE",updatedAt:null,payload:null};
+const opportunity:Opportunity={card,variant:"normal",technical,fundamentalScore:82,fundamentalCoverage:75,sentimentScore:75,confidence:"Medium",referencePrice:25,discount:20,signal:"Buy candidate",category:"buy",reason:"Evidence supports research",researchedAt:now,competitiveScore:70};
+const overview:Overview={asOf:now,priced:10,catalogPrintings:12,regime:"Bullish",windows:[1,7,30,90].map(days=>({days,from:"2026-11-01T00:00:00Z",to:now,change:days===90?null:7,compared:10,rising:7,falling:2,unchanged:1})),index:[{date:"2026-11-01T00:00:00Z",index:100,compared:10},{date:now,index:107,compared:10}],strongestSets:[{name:"First",change:7,compared:10}],strongestRarities:[],report,previous:[{key:"archive",report}],top:[opportunity],aiConfigured:true};
+const detail:CardResearch={card,variant:"normal",technical,archive:[{key:"past",report,opportunity,changeSince:10}],points:[{runId:1,date:"2026-11-01T00:00:00Z",price:15},{runId:2,date:now,price:20}],asOf:now,report,opportunity,aiConfigured:true};
+const advisor:AdvisorResult={asOf:now,budget:50,objective:"wishlist",shortlist:[{...opportunity,owned:1,desired:2,missing:0,target:25,atTarget:true,priority:"High",surplus:0,quantity:2,total:40,advisorReason:"At target"}],spent:40,remaining:10,pricedCopies:1,unpricedCopies:0,concentration:[{name:"First",value:20,share:100}],wishlistAtTarget:[],surplus:[],risk:[]};
+function show(path="/intelligence"){return render(<MemoryRouter initialEntries={[path]}><IntelligencePage/></MemoryRouter>);}
+beforeEach(()=>{
+ vi.mocked(intelligence.overview).mockResolvedValue(overview);
+ vi.mocked(intelligence.opportunities).mockResolvedValue({asOf:now,items:[opportunity],total:1,page:1,limit:40,rarities:["Enchanted"]});
+ vi.mocked(intelligence.search).mockResolvedValue([card]);
+ vi.mocked(intelligence.card).mockResolvedValue(detail);
+ vi.mocked(intelligence.advisor).mockResolvedValue(advisor);
+});
+describe("Market intelligence workspace",()=>{
+ it("renders actual metric summaries and navigates between all four tabs",async()=>{
+  const user=userEvent.setup();show();
+  await screen.findByRole("heading",{name:"AI daily briefing"});
+  expect(screen.getByText("Bullish")).toBeInTheDocument();
+  expect(screen.getByRole("img",{name:"Normalized Lorcana market price index"})).toBeInTheDocument();
+  await user.click(screen.getByRole("button",{name:"7D"}));
+  expect(screen.getByText("Not enough comparable price observations for a chart.")).toBeInTheDocument();
+  await user.click(screen.getByText(/Source evidence \(1\)/));
+  expect(screen.getByRole("link",{name:/Example source/})).toHaveAttribute("href","https://source.test/1");
+  await user.click(screen.getByRole("tab",{name:"Opportunities"}));
+  await screen.findByText("Buy candidate");
+  await user.selectOptions(screen.getByLabelText("Research category"),"buy");
+  await user.click(screen.getByRole("button",{name:"Apply filters"}));
+  await waitFor(()=>expect(intelligence.opportunities).toHaveBeenLastCalledWith(expect.objectContaining({category:"buy"})));
+  await user.click(screen.getByRole("button",{name:"Research →"}));
+  await screen.findByRole("heading",{name:"Elsa – Spirit"});
+  expect(intelligence.card).toHaveBeenCalledWith("a","normal");
+  expect(screen.getByText("Scarcity")).toBeInTheDocument();
+  expect(screen.getByRole("heading",{name:"Previous card research"})).toBeInTheDocument();
+  await user.click(screen.getByRole("tab",{name:"My collection advisor"}));
+  expect(await screen.findByText("At target 1 owned; fundamental score 82/100.")).toBeInTheDocument();
+  const budget=screen.getByLabelText("Budget (USD)");
+  await user.clear(budget);await user.type(budget,"50");
+  await user.selectOptions(screen.getByLabelText("Objective"),"wishlist");
+  await user.click(screen.getByRole("button",{name:"Build shortlist"}));
+  await waitFor(()=>expect(intelligence.advisor).toHaveBeenLastCalledWith(expect.objectContaining({budget:50,objective:"wishlist"})));
+ });
+ it("supports a direct printing research link and asynchronous report generation",async()=>{
+  const user=userEvent.setup();
+  vi.mocked(intelligence.card).mockResolvedValueOnce({...detail,report:none});
+  vi.mocked(intelligence.research).mockResolvedValue({...none,status:"PENDING"});
+  show("/intelligence?section=research&card=a&variant=normal");
+  await user.click(await screen.findByRole("button",{name:"Generate AI research"}));
+  expect(intelligence.research).toHaveBeenCalledWith("a","normal");
+  expect((await screen.findAllByText("Cited collector interest"))[0]).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText("Finish"),"holofoil");
+  await waitFor(()=>expect(intelligence.card).toHaveBeenLastCalledWith("a","holofoil"));
+ });
+ it("shows missing price/AI data without fabricated recommendations and supports retry",async()=>{
+  vi.mocked(intelligence.overview).mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({...overview,asOf:null,regime:"Insufficient history",priced:0,report:{...none,status:"NOT_CONFIGURED"},index:[],top:[],aiConfigured:false});
+  const user=userEvent.setup();show();
+  await user.click(await screen.findByRole("button",{name:"Retry"}));
+  expect(await screen.findByText(/AI provider is not configured/)).toBeInTheDocument();
+  expect(screen.queryByRole("button",{name:"Generate AI research"})).not.toBeInTheDocument();
+  expect(screen.getByText(/No priced printings match/)).toBeInTheDocument();
+ });
+});

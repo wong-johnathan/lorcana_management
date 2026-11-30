@@ -3,6 +3,7 @@ import { vi } from "vitest";
 export const prismaMock = {
   $transaction: vi.fn(async (callback: (tx: typeof prismaMock) => unknown) => callback(prismaMock)),
   $queryRaw: vi.fn(),
+  marketIntelligenceReport: { findUnique: vi.fn(), findMany: vi.fn(), upsert: vi.fn(), update: vi.fn() },
   collectorPlan: { findMany: vi.fn(), upsert: vi.fn() },
   collectorLedger: { findMany: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
   inventoryOperation: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), count: vi.fn() },

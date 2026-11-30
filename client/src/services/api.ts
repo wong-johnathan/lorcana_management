@@ -520,3 +520,13 @@ export const collector = {
     "/collector/ledger", { method: "POST", body: JSON.stringify(entry) }),
   deleteLedger: (id: string) => request<void>(`/collector/ledger/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
+
+export const intelligence = {
+  overview: () => request<import("../types/intelligence").Overview>("/intelligence/overview"),
+  opportunities: (filters: Record<string,string|number>) => request<import("../types/intelligence").OpportunityPage>(`/intelligence/opportunities?${inventoryQuery(filters)}`),
+  search: (search:string) => request<import("../types/intelligence").IntelCard[]>(`/intelligence/cards?${inventoryQuery({search})}`),
+  card: (id:string,variant:string) => request<import("../types/intelligence").CardResearch>(`/intelligence/cards/${encodeURIComponent(id)}?${inventoryQuery({variant})}`),
+  research: (id:string,variant:string) => request<import("../types/intelligence").ReportView>(`/intelligence/cards/${encodeURIComponent(id)}/research`,{method:"POST",body:JSON.stringify({variant})}),
+  briefing: () => request<import("../types/intelligence").ReportView>("/intelligence/briefing/research",{method:"POST",body:"{}"}),
+  advisor: (input:import("../types/intelligence").AdvisorRequest) => request<import("../types/intelligence").AdvisorResult>("/intelligence/advisor",{method:"POST",body:JSON.stringify(input)}),
+};

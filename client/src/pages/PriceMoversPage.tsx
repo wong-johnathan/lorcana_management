@@ -115,7 +115,7 @@ export default function PriceMoversPage() {
         <p className="mt-1 text-sm text-gray-400">
           Global view: rank cards by movement between the latest completed snapshot and the selected historical window.
         </p>
-        {localStorage.getItem("token") && <Link className="inline-block mt-2 text-sm text-amber-300 hover:underline" to="/collector">View my collection movers →</Link>}
+        {localStorage.getItem("token") && <Link className="inline-block mt-2 text-sm text-amber-300 hover:underline" to="/collector">View my collection movers →</Link>}{localStorage.getItem("token") && <Link className="inline-block mt-2 ml-3 text-sm text-amber-300 hover:underline" to="/intelligence">Open AI Market Intelligence →</Link>}
       </div>
 
       <section className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-4">

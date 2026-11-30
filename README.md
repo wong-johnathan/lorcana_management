@@ -129,6 +129,10 @@ docker compose -f docker-compose.prod.yml up -d --force-recreate server
 
 Operator access includes the catalog-health tool and existing marketplace administration. The Collector workspace only shows Catalog health to operators; the backend checks permission on every operator request. Watchtower updates images, not local Compose configuration.
 
+### AI Market Intelligence (authenticated users)
+
+Open **Intelligence** after login. The four-tab workspace uses historical TCGCSV data, shared DeepSeek reports and existing SearXNG search evidence. Add optional `INTELLIGENCE_DAILY_CARDS=6` to your `.env` to change the number of scheduled card reports (0 disables automatic card research only). Existing `DEEPSEEK_API_KEY` and `SEARXNG_URL` are reused. Price-only tools remain available if the AI provider is not configured. See [AI Market Intelligence](docs/market-intelligence.md) for data methodology, research signals and limits.
+
 ## CI/CD
 
 GitHub Actions pipeline on every push to `main`:

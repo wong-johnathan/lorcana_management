@@ -4,6 +4,7 @@ import { authRouter } from "./routes/auth.js";
 import { cardsRouter } from "./routes/cards.js";
 import { cardImagesRouter } from "./routes/cardImages.js";
 import { collectorRouter } from "./routes/collector.js";
+import { intelligenceRouter } from "./routes/intelligence.js";
 import { inventoryRouter } from "./routes/inventory.js";
 import { syncRouter } from "./routes/sync.js";
 import { settingsRouter } from "./routes/settings.js";
@@ -25,6 +26,7 @@ export function createApp() {
   app.use("/api/card-images", cardImagesRouter);
   app.use("/api/inventory", inventoryRouter);
   app.use("/api/collector", collectorRouter);
+  app.use("/api/intelligence", intelligenceRouter);
   app.use("/api/sync", syncRouter);
   app.use("/api/settings", settingsRouter);
   app.use("/api/profile", profileRouter);
