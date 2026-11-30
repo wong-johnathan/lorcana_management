@@ -1,0 +1,280 @@
+import { PrismaClient, type Prisma, type MarketIntelligenceReport } from "@prisma/client";
+import { availableInventoryVariants, type InventoryVariant } from "./inventoryVariants.js";
+import { DEFAULT_INVENTORY_POLICY, resolveKeepCounts, type InventoryCounts } from "./inventoryPolicy.js";
+import { aiConfigured, generateResearch, type ResearchPayload, type ResearchRequest } from "./intelligenceAI.js";
+import {
+  buildMarket, cardSummary, DAY_MS, intelligenceVariants, printKey, quantityFields, technicalFor,
+  type IntelCard, type MarketData, type Printing, type SnapshotRow, type MarketRun,
+} from "./intelligenceMetrics.js";
+
+export const cardSelect = {
+  id:true,externalId:true,tcgPlayerId:true,name:true,subtitle:true,cardNumber:true,setName:true,
+  setCode:true,setNumber:true,rarity:true,foilTypes:true,imageUrl:true,color:true,cardType:true,inkCost:true,abilities:true,
+} satisfies Prisma.CardSelect;
+
+export class IntelligenceError extends Error {
+  constructor(public readonly status:number, message:string){super(message);}
+}
+export type ReportView = { status:"NONE"|"PENDING"|"COMPLETED"|"UNAVAILABLE"|"FAILED"|"NOT_CONFIGURED"; updatedAt:string|null; payload:ResearchPayload|null };
+export type Opportunity = {
+  card: Printing["card"]; variant: InventoryVariant; technical: Printing["technical"];
+  fundamentalScore:number|null; fundamentalCoverage:number; sentimentScore:number|null; confidence:string;
+  referencePrice:number|null; discount:number|null; signal:string; category:string; reason:string;
+  researchedAt:string|null; competitiveScore:number|null;
+};
+export const categories=["all","buy","hold","risk","momentum","collector","competitive","undervalued","research"] as const;
+export type Category=typeof categories[number];
+export const objectives=["collector","wishlist","momentum"] as const;
+export type Objective=typeof objectives[number];
+function reportView(report:MarketIntelligenceReport|null|undefined, now=Date.now()):ReportView {
+  if(!report)return {status:aiConfigured()?"NONE":"NOT_CONFIGURED",updatedAt:null,payload:null};
+  const status=report.status==="PENDING"&&now-+report.updatedAt>10*60_000?"FAILED":report.status as ReportView["status"];
+  return {status,updatedAt:report.updatedAt.toISOString(),payload:report.payload as unknown as ResearchPayload|null};
+}
+const round=(v:number)=>Math.round(v*100)/100;
+const payloadOf=(r:ReportView|undefined):ResearchPayload|null=>r?.status==="COMPLETED"?r.payload:null;
+export function opportunityFor(printing:Printing, report?:ReportView):Opportunity {
+  const t=printing.technical,p=payloadOf(report),score=p?.fundamentalScore??null,coverage=p?.fundamentalCoverage??0,sentiment=p?.sentiment.score??null;
+  const reference=t.median30,discount=t.price!==null&&reference!==null&&reference>0?round((1-t.price/reference)*100):null;
+  const trend=t.changes.find(c=>c.days===7)?.change??null;
+  // Signals describe a research screen, not forecasts or executable orders.
+  // A buy candidate requires sufficient fundamental, sentiment AND price data.
+  let category="research",signal="Research needed",reason="Insufficient fundamental or price evidence for a buy/hold conclusion.";
+  if(t.price!==null){
+    if((t.drawdown!==null&&t.drawdown<=-25)||(trend!==null&&trend<=-10&&sentiment!==null&&sentiment<=40)){
+      category="risk";signal="Risk watch";reason="Significant observed drawdown or weak price momentum with negative sampled sentiment.";
+    }else if(score!==null&&coverage>=65&&score>=70&&sentiment!==null&&sentiment>=60&&discount!==null&&discount>=5){
+      category="buy";signal="Buy candidate";reason="Positive source-cited fundamentals and sentiment, trading below its observed 30-day median.";
+    }else if(score!==null&&coverage>=50&&score>=70){
+      category="hold";signal="Watch / hold";reason="Favorable assessed fundamentals, but the complete entry-price/sentiment conditions are not met.";
+    }else if(trend!==null&&trend>=5){
+      category="momentum";signal="Momentum watch";reason="Observed seven-day price rise; fundamentals and liquidity may be unverified.";
+    }
+  }
+  return {card:printing.card,variant:printing.variant,technical:t,fundamentalScore:score,fundamentalCoverage:coverage,sentimentScore:sentiment,confidence:p?.confidence??"Insufficient",referencePrice:reference,discount,signal,category,reason,researchedAt:report?.updatedAt??null,competitiveScore:p?.pillars.find(f=>f.key==="competitive")?.score??null};
+}
+export function matchesCategory(o:Opportunity, category:Category):boolean {
+  if(category==="all")return true;
+  if(category==="collector")return o.fundamentalScore!==null&&o.fundamentalScore>=70&&o.fundamentalCoverage>=50;
+  if(category==="competitive")return o.competitiveScore!==null&&o.competitiveScore>=70;
+  if(category==="undervalued")return o.fundamentalScore!==null&&o.fundamentalScore>=70&&o.discount!==null&&o.discount>=5;
+  if(category==="momentum")return (o.technical.changes[1].change??0)>=5;
+  return o.category===category;
+}
+const categoryRank:Record<string,number>={buy:5,hold:4,momentum:3,risk:2,research:1};
+export function rankOpportunities(rows:Opportunity[],category:Category):Opportunity[] {
+  const trend=(o:Opportunity)=>o.technical.changes[1]?.change??0;
+  return rows.filter(o=>matchesCategory(o,category)).sort((a,b)=>{
+    const tie=()=>printKey(a.card.id,a.variant).localeCompare(printKey(b.card.id,b.variant));
+    if(category==="risk")return (a.technical.drawdown??0)-(b.technical.drawdown??0)||trend(a)-trend(b)||tie();
+    if(category==="momentum")return trend(b)-trend(a)||tie();
+    if(category==="undervalued")return (b.discount??0)-(a.discount??0)||tie();
+    if(category==="competitive")return (b.competitiveScore??0)-(a.competitiveScore??0)||tie();
+    return categoryRank[b.category]-categoryRank[a.category]||(b.fundamentalScore??-1)-(a.fundamentalScore??-1)||(b.sentimentScore??-1)-(a.sentimentScore??-1)||trend(b)-trend(a)||tie();
+  });
+}
+type StoredPlan={cardId:string;variant:string;desired:number;targetUsd:number|null;priority:string;goal:number|null};
+type Holding=InventoryCounts&{cardId:string};
+type Policy={keepNormalQuantity:number;keepFoilQuantity:number;keepHolofoilQuantity:number};
+type Override={cardId:string;keepNormalQuantity?:number|null;keepFoilQuantity?:number|null;keepHolofoilQuantity?:number|null};
+export function buildAdvisor(rows:Opportunity[],holdings:Holding[],plans:StoredPlan[],policy:Policy|null,overrides:Override[],budget:number,objective:Objective,targets:InventoryCounts){
+  const owned=new Map(holdings.map(h=>[h.cardId,h])),planByKey=new Map(plans.map(p=>[p.cardId+":"+p.variant,p]));
+  const byOverride=new Map(overrides.map(o=>[o.cardId,o]));
+  const priced=rows.filter(o=>o.technical.price!==null);
+  const info=priced.map(o=>{
+    const count=owned.get(o.card.id)?.[quantityFields[o.variant]]??0,plan=planByKey.get(printKey(o.card.id,o.variant));
+    const goal=plan?.goal??targets[quantityFields[o.variant]],desired=Math.max(0,(plan?.desired??0)-count),missing=Math.max(0,goal-count);
+    const target=plan?.targetUsd??null,atTarget=target!==null&&o.technical.price!<=target,keep=resolveKeepCounts(policy??DEFAULT_INVENTORY_POLICY,byOverride.get(o.card.id))[quantityFields[o.variant]];
+    return {...o,owned:count,desired,missing,target,atTarget,priority:plan?.priority??"Normal",surplus:Math.max(0,count-keep)};
+  });
+  const shortlisted=info.filter(o=>o.category!=="risk"&&(
+    objective==="wishlist"?o.desired>0:
+    objective==="momentum"?(o.technical.changes[1].change??0)>=5:
+    (o.desired>0||o.missing>0)&&(o.category==="buy"||o.category==="hold"||o.atTarget)
+  )).sort((a,b)=>{
+    if(objective==="momentum")return (b.technical.changes[1].change??0)-(a.technical.changes[1].change??0);
+    const priority=(p:string)=>p==="High"?2:p==="Low"?0:1;
+    return Number(b.atTarget)-Number(a.atTarget)||priority(b.priority)-priority(a.priority)||Number(b.desired>0)-Number(a.desired>0)||(b.fundamentalScore??-1)-(a.fundamentalScore??-1)||(b.discount??-Infinity)-(a.discount??-Infinity)||a.technical.price!-b.technical.price!;
+  });
+  let remainingCents=Math.round(budget*100);
+  const shortlist=[];
+  for(const o of shortlisted){
+    const unit=Math.round(o.technical.price!*100);
+    if(unit<=0||unit>remainingCents||(o.target!==null&&!o.atTarget&&objective==="wishlist"))continue;
+    const wanted=objective==="wishlist"?o.desired:objective==="momentum"?1:Math.max(o.desired,o.missing,1);
+    const quantity=Math.min(wanted,Math.floor(remainingCents/unit));
+    if(quantity<=0)continue;
+    const total=quantity*unit;remainingCents-=total;
+    shortlist.push({...o,quantity,total:total/100,advisorReason:o.atTarget?"At or below your wishlist target.":o.desired>0?"Matches your wanted quantity.":o.missing>0&&objective==="collector"?"Fills your collection goal with researched or target-price evidence.":o.reason});
+    if(shortlist.length>=20)break;
+  }
+  const sets=new Map<string,number>();let valued=0,pricedCopies=0;
+  for(const o of info){if(o.owned>0){const value=o.owned*o.technical.price!;valued+=value;pricedCopies+=o.owned;sets.set(o.card.setName,(sets.get(o.card.setName)??0)+value);}}
+  const totalCopies=holdings.reduce((s,h)=>s+h.quantity+h.foilQuantity+h.holofoilQuantity,0);
+  const concentration=[...sets].map(([name,value])=>({name,value:round(value),share:valued?round(value/valued*100):0})).sort((a,b)=>b.value-a.value).slice(0,5);
+  return {budget,objective,shortlist,spent:round(budget-remainingCents/100),remaining:remainingCents/100,pricedCopies,unpricedCopies:Math.max(0,totalCopies-pricedCopies),
+    concentration,wishlistAtTarget:info.filter(o=>o.desired>0&&o.atTarget).slice(0,20),
+    surplus:info.filter(o=>o.surplus>0&&(o.category==="risk"||(o.technical.changes[1].change??0)>=5)).sort((a,b)=>b.surplus*b.technical.price!-a.surplus*a.technical.price!).slice(0,20),
+    risk:info.filter(o=>o.owned>0&&o.category==="risk").slice(0,20)};
+}
+
+export function createIntelligenceService(db:PrismaClient, dependencies={generate:generateResearch,configured:aiConfigured}){
+  let cached:{runId:number|null;expiresAt:number;data:MarketData}|null=null,loading:Promise<MarketData>|null=null;
+  const active=new Map<string,Promise<void>>();
+  const userStarts=new Map<string,number[]>();
+  let dailyRunning=false;
+  const getKey=(kind:"MARKET"|"CARD",run:MarketRun|null,cardId?:string,variant?:InventoryVariant)=>`${kind}:${run?.id??new Date().toISOString().slice(0,10)}${cardId?":"+cardId+":"+variant:""}`;
+  async function market():Promise<MarketData>{
+    const latest=await db.tcgcsvPriceSnapshotRun.findFirst({where:{categoryId:71,status:"COMPLETED"},orderBy:{sourceUpdatedAt:"desc"},select:{id:true,sourceUpdatedAt:true}});
+    if(cached&&cached.runId===(latest?.id??null)&&cached.expiresAt>Date.now())return cached.data;
+    if(loading)return loading;
+    loading=(async()=>{
+      const cards=await db.card.findMany({select:cardSelect});
+      const runs=latest?await db.tcgcsvPriceSnapshotRun.findMany({
+        where:{categoryId:71,status:"COMPLETED",sourceUpdatedAt:{gte:new Date(+latest.sourceUpdatedAt-91*DAY_MS),lte:latest.sourceUpdatedAt}},
+        orderBy:{sourceUpdatedAt:"asc"},select:{id:true,sourceUpdatedAt:true},
+      }):[];
+      const rows:SnapshotRow[]=[];
+      for(let start=0;start<runs.length;start+=14){
+        const snapshots=await db.tcgcsvPriceSnapshot.findMany({where:{runId:{in:runs.slice(start,start+14).map(r=>r.id)}},select:{runId:true,productId:true,variant:true,marketPrice:true}});
+        for(const s of snapshots)rows.push({...s,marketPrice:s.marketPrice===null?null:Number(s.marketPrice)});
+      }
+      const data=buildMarket(cards,runs,rows);cached={runId:latest?.id??null,expiresAt:Date.now()+300000,data};return data;
+    })();
+    try{return await loading;}finally{loading=null;}
+  }
+  const marketRequest=(m:MarketData):ResearchRequest=>({kind:"MARKET",sourceUpdatedAt:m.run?.sourceUpdatedAt.toISOString()??null,market:{windows:m.windows,regime:m.regime,priced:m.priced,strongestSets:m.strongestSets,strongestRarities:m.strongestRarities}});
+  function cardRequest(m:MarketData,card:IntelCard,variant:InventoryVariant):ResearchRequest{
+    return {kind:"CARD",card,variant,technical:m.byKey.get(printKey(card.id,variant))?.technical??technicalFor([],m.runs,m.windows[1].change),sourceUpdatedAt:m.run?.sourceUpdatedAt.toISOString()??null};
+  }
+  async function getReport(key:string){return reportView(await db.marketIntelligenceReport.findUnique({where:{key}}));}
+  async function reportsFor(m:MarketData){
+    const reports=await db.marketIntelligenceReport.findMany({where:{kind:"CARD",runId:m.run?.id??null,status:"COMPLETED"},orderBy:{updatedAt:"asc"}});
+    return new Map(reports.flatMap(r=>r.cardId&&r.variant?[[r.cardId+":"+r.variant,reportView(r)] as const]:[]));
+  }
+  async function opportunities(m:MarketData){
+    const reports=await reportsFor(m);
+    return [...m.byKey.values()].filter(p=>p.technical.price!==null).map(p=>opportunityFor(p,reports.get(printKey(p.card.id,p.variant))));
+  }
+  async function start(req:ResearchRequest,run:MarketRun|null,userId?:string):Promise<ReportView>{
+    const key=getKey(req.kind,run,req.kind==="CARD"?req.card.id:undefined,req.kind==="CARD"?req.variant:undefined);
+    const existing=await db.marketIntelligenceReport.findUnique({where:{key}});
+    const view=reportView(existing);
+    if(view.status==="COMPLETED"||view.status==="PENDING")return view;
+    if(active.has(key))return {status:"PENDING",updatedAt:new Date().toISOString(),payload:null};
+    if(!dependencies.configured())return {status:"NOT_CONFIGURED",updatedAt:null,payload:null};
+    if(existing&&Date.now()-+existing.updatedAt<15*60_000)return view;
+    if(active.size>=2)throw new IntelligenceError(429,"AI research is busy. Try again shortly.");
+    if(userId){
+      // Bound model calls, not reads. Recent starts are pruned; cached reports
+      // are freely readable. All users share the same public printing report.
+      const cutoff=Date.now()-3600000;
+      for(const [id,times] of userStarts){const recent=times.filter(t=>t>cutoff);if(recent.length)userStarts.set(id,recent);else userStarts.delete(id);}
+      const times=userStarts.get(userId)??[];
+      if(times.length>=6)throw new IntelligenceError(429,"Research limit reached (6 new reports per hour). Existing reports remain available.");
+      userStarts.set(userId,[...times,Date.now()]);
+    }
+    const scope={key,kind:req.kind,runId:run?.id??null,cardId:req.kind==="CARD"?req.card.id:null,variant:req.kind==="CARD"?req.variant:null};
+    // Reserve the key before awaiting the database write to avoid duplicate
+    // provider requests when multiple logged-in users request the same card.
+    let finish!:()=>void;
+    const completion=new Promise<void>(resolve=>{finish=resolve;});active.set(key,completion);
+    try{
+      await db.marketIntelligenceReport.upsert({where:{key},create:{...scope,status:"PENDING"},update:{status:"PENDING"}});
+    }catch(e){active.delete(key);finish();throw e;}
+    void (async()=>{
+      try{
+        const result=await dependencies.generate(req);
+        await db.marketIntelligenceReport.update({where:{key},data:{status:result.status,payload:result.payload as unknown as Prisma.InputJsonValue}});
+      }catch(err){
+        console.error("Market intelligence generation failed:",err instanceof Error?err.message:"Unknown error");
+        try{await db.marketIntelligenceReport.update({where:{key},data:{status:"FAILED"}});}catch(e){console.error("Unable to save intelligence status",e);}
+      }finally{active.delete(key);finish();}
+    })();
+    return {status:"PENDING",updatedAt:new Date().toISOString(),payload:null};
+  }
+  async function selectedCard(id:string,variant:InventoryVariant){
+    const m=await market(),card=m.cards.find(c=>c.id===id);
+    if(!card)throw new IntelligenceError(404,"Card not found");
+    if(!availableInventoryVariants(card).has(variant))throw new IntelligenceError(400,"Finish unavailable for this card");
+    const printing=m.byKey.get(printKey(id,variant))??{card:cardSummary(card),variant,technical:technicalFor([],m.runs,m.windows[1].change),points:[]};
+    return {m,card,printing};
+  }
+  return {
+    market,
+    async overview(){
+      const m=await market(),top=rankOpportunities(await opportunities(m),"all").filter(o=>o.technical.price!>=1).slice(0,6);
+      const key=getKey("MARKET",m.run),report=await getReport(key);
+      const previous=await db.marketIntelligenceReport.findMany({where:{kind:"MARKET",status:"COMPLETED",key:{not:key}},orderBy:{createdAt:"desc"},take:14});
+      return {asOf:m.run?.sourceUpdatedAt.toISOString()??null,priced:m.priced,catalogPrintings:m.catalogPrintings,regime:m.regime,windows:m.windows,index:m.index,strongestSets:m.strongestSets,strongestRarities:m.strongestRarities,
+        report,previous:previous.map(r=>({key:r.key,report:reportView(r)})),top,aiConfigured:dependencies.configured()};
+    },
+    async screen(filters:{category:Category;search:string;rarity:string;minPrice:number;maxPrice:number;page:number}){
+      const m=await market(),rows=rankOpportunities(await opportunities(m),filters.category).filter(o=>{
+        const name=`${o.card.name} ${o.card.subtitle} ${o.card.cardNumber} ${o.card.setName}`.toLowerCase();
+        return name.includes(filters.search.toLowerCase())&&(!filters.rarity||o.card.rarity===filters.rarity)&&o.technical.price!>=filters.minPrice&&o.technical.price!<=filters.maxPrice;
+      });
+      return {asOf:m.run?.sourceUpdatedAt.toISOString()??null,items:rows.slice((filters.page-1)*40,filters.page*40),total:rows.length,page:filters.page,limit:40,rarities:[...new Set(m.cards.map(c=>c.rarity))].sort()};
+    },
+    async search(search:string){
+      const m=await market(),q=search.toLowerCase();
+      return m.cards.filter(c=>`${c.name} ${c.subtitle} ${c.cardNumber} ${c.setName}`.toLowerCase().includes(q)).slice(0,30).map(cardSummary);
+    },
+    async card(id:string,variant:InventoryVariant){
+      const {m,printing}=await selectedCard(id,variant);
+      const key=getKey("CARD",m.run,id,variant);
+      const [report,older]=await Promise.all([
+        getReport(key),
+        db.marketIntelligenceReport.findMany({where:{kind:"CARD",cardId:id,variant,status:"COMPLETED",key:{not:key}},orderBy:{createdAt:"desc"},take:14}),
+      ]);
+      const archive=older.map(row=>{
+        const view=reportView(row),past=view.payload?.technicalAtResearch,oldPrice=past?.price??null,now=printing.technical.price;
+        return {key:row.key,report:view,opportunity:past?opportunityFor({...printing,technical:past},view):null,
+          changeSince:oldPrice!==null&&oldPrice>0&&now!==null?round((now/oldPrice-1)*100):null};
+      });
+      return {...printing,asOf:m.run?.sourceUpdatedAt.toISOString()??null,report,opportunity:opportunityFor(printing,report),archive,aiConfigured:dependencies.configured()};
+    },
+    async refreshCard(id:string,variant:InventoryVariant,userId:string){
+      const {m,card}=await selectedCard(id,variant);return start(cardRequest(m,card,variant),m.run,userId);
+    },
+    async refreshMarket(userId:string){const m=await market();if(!m.run)throw new IntelligenceError(409,"No completed price snapshot yet.");return start(marketRequest(m),m.run,userId);},
+    async advisor(userId:string,budget:number,objective:Objective,targets:InventoryCounts){
+      const m=await market();
+      const [rows,holdings,plans,policy,overrides]=await Promise.all([
+        opportunities(m),db.inventoryEntry.findMany({where:{userId},select:{cardId:true,quantity:true,foilQuantity:true,holofoilQuantity:true}}),
+        db.collectorPlan.findMany({where:{userId}}),db.userInventoryPolicy.findUnique({where:{userId}}),db.cardRetentionOverride.findMany({where:{userId}}),
+      ]);
+      return {asOf:m.run?.sourceUpdatedAt.toISOString()??null,...buildAdvisor(rows,holdings,plans,policy,overrides,budget,objective,targets)};
+    },
+    async daily(){
+      if(dailyRunning||!dependencies.configured())return;
+      dailyRunning=true;
+      try{
+        const m=await market();if(!m.run)return;
+        const key=getKey("MARKET",m.run);
+        try{await start(marketRequest(m),m.run);await active.get(key);}catch(e){if(!(e instanceof IntelligenceError))throw e;return;}
+        // Keep the automatic research workload bounded on a personal NAS:
+        // select liquid-price proxies across distinct positive/negative and
+        // historically discounted candidates. No claim about actual volume.
+        const configured=Number(process.env.INTELLIGENCE_DAILY_CARDS??"6");
+        const limit=Number.isFinite(configured)?Math.max(0,Math.min(20,Math.floor(configured))):6;
+        if(!limit)return;
+        const all=[...m.byKey.values()].filter(p=>p.technical.price!==null&&p.technical.price>=5&&p.technical.observations>=4).map(p=>opportunityFor(p));
+        const trend=rankOpportunities(all,"momentum"),risk=rankOpportunities(all,"risk"),discounted=[...all].filter(o=>o.discount!==null&&o.discount>=5&&o.category!=="risk").sort((a,b)=>(b.discount??0)-(a.discount??0)||printKey(a.card.id,a.variant).localeCompare(printKey(b.card.id,b.variant)));
+        const featured=[...all].filter(o=>["Enchanted","Iconic","Epic","Promo","Special"].includes(o.card.rarity)).sort((a,b)=>b.technical.price!-a.technical.price!||printKey(a.card.id,a.variant).localeCompare(printKey(b.card.id,b.variant)));
+        const picks=new Map<string,Opportunity>();
+        for(let i=0;i<limit&&picks.size<limit;i++)for(const list of [discounted,trend,risk,featured]){
+          const item=list[i];if(item&&picks.size<limit)picks.set(printKey(item.card.id,item.variant),item);
+        }
+        for(const item of picks.values()){
+          const card=m.cards.find(c=>c.id===item.card.id)!;
+          const cardKey=getKey("CARD",m.run,card.id,item.variant);
+          try{await start(cardRequest(m,card,item.variant),m.run);await active.get(cardKey);}catch(e){if(e instanceof IntelligenceError)break;else throw e;}
+        }
+      }finally{dailyRunning=false;}
+    },
+    // A deterministic completion boundary for tests and scheduled work.
+    async waitForJobs(){await Promise.all([...active.values()]);},
+  };
+}
+export const intelligenceService=createIntelligenceService(new PrismaClient());

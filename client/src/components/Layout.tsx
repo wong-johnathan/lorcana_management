@@ -8,6 +8,7 @@ const NAV_ICONS = {
   inventory: "M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10",
   database: "M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4",
   movers: "M3 17l6-6 4 4 8-8M14 7h7v7",
+  intelligence: "M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3z",
   masterSet: "M9 7h6m-6 4h6m-6 4h2m-5 6h10a2 2 0 002-2V5a2 2 0 00-2-2H8l-4 4v12a2 2 0 002 2z",
   marketplace: "M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z",
   messages: "M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z",
@@ -84,6 +85,7 @@ export default function Layout() {
         },
         { to: "/market-movers", label: "Movers", icon: NAV_ICONS.movers },
         { to: "/master-set", label: "Master Set", shortLabel: "Master", icon: NAV_ICONS.masterSet },
+        { to: "/intelligence", label: "Intelligence", shortLabel: "AI", icon: NAV_ICONS.intelligence, ariaLabel: "Market Intelligence" },
       ]
     : [
         { to: "/database", label: "Database", icon: NAV_ICONS.database },
@@ -132,11 +134,11 @@ export default function Layout() {
 
   return (
     <div className="flex flex-col min-h-screen">
-      <header className="bg-gray-900 border-b border-gray-800 px-4 py-3 flex items-center justify-between">
+      <header className="bg-gray-900 border-b border-gray-800 px-4 py-3 flex items-center justify-between md:flex-wrap gap-2">
         <Link to="/" className="text-xl font-bold text-amber-400 hover:text-amber-300 transition-colors">Lorcana Inventory</Link>
 
         {/* Desktop nav — inline in header */}
-        <div className="hidden md:flex items-center gap-1">
+        <div className="hidden md:flex flex-wrap items-center gap-1">
           {navLinks}
           {user && (
             <div className="flex items-center gap-3 ml-4 pl-4 border-l border-gray-700">

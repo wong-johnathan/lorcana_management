@@ -1,6 +1,7 @@
 import cron from "node-cron";
 import { createApp } from "./app.js";
 import { retryFailedCardImages } from "./routes/cardImages.js";
+import { intelligenceService } from "./services/intelligenceService.js";
 import { runPriceSync } from "./routes/sync.js";
 import { autoTransferDue } from "./services/marketplaceTransitions.js";
 
@@ -12,12 +13,18 @@ app.listen(PORT, () => {
 });
 
 // Capture the latest tcgcsv build on startup so container/NAS downtime does not leave a gap.
-runPriceSync().catch((err) => console.error("Startup price sync failed", err));
+async function syncThenResearch() {
+  await runPriceSync();
+  await intelligenceService.daily();
+}
+syncThenResearch().catch((err) => console.error("Startup price sync/intelligence failed", err));
 
 // Refresh Lorcana card prices daily at 21:00 UTC, after tcgcsv.com's own ~20:00 UTC refresh.
 cron.schedule("0 21 * * *", () => {
-  runPriceSync().catch((err) => console.error("Scheduled price sync failed", err));
-});
+  syncThenResearch().catch((err) => console.error("Scheduled price sync/intelligence failed", err));
+}, { timezone: "UTC" });
+// Catch up after a delayed price sync. Reports are keyed by completed source build.
+cron.schedule("0 22 * * *", () => { intelligenceService.daily().catch(err => console.error("Market briefing catch-up failed", err)); }, { timezone: "UTC" });
 
 // REQ-17: auto-complete marketplace transactions that stayed unconfirmed for
 // 30 days. Catch-up on startup so a server outage self-heals on boot; then sweep

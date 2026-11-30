@@ -8,6 +8,7 @@ import CardPriceTable from "../components/CardPriceTable";
 import CardPriceHistoryChart from "../components/CardPriceHistoryChart";
 import MarketplaceLink from "../components/MarketplaceLink";
 import { formatTimeAgo } from "../utils/format";
+import { availableInventoryVariants } from "../utils/cardVariants";
 import { cardImageUrl, fallbackCardImage } from "../utils/cardImages";
 
 export default function CardDetailPage() {
@@ -93,6 +94,7 @@ export default function CardDetailPage() {
       </button>
 
       {isLoggedIn && <a href={`/collector?section=wishlist%20%26%20costs&card=${encodeURIComponent(card.id)}`} className="block text-sm text-amber-300 mb-4 hover:underline">Wishlist, goals & purchase cost →</a>}
+      {isLoggedIn && <a href={`/intelligence?section=research&card=${encodeURIComponent(card.id)}&variant=${availableInventoryVariants(card)[0]??"normal"}`} className="block text-sm text-amber-300 mb-4 hover:underline">AI Market Intelligence · exact-printing research →</a>}
       {/* Card header + info */}
       <div className="flex flex-col md:flex-row gap-6 mb-8">
         <div className="md:w-1/3 shrink-0">
