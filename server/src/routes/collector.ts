@@ -1,6 +1,6 @@
 import { Router, type Response } from "express";
 import { PrismaClient } from "@prisma/client";
-import { authenticateToken, authenticateOperator, type AuthRequest } from "../middleware/auth.js";
+import { authenticateToken, authenticateOperator, getOperatorAccess, type AuthRequest } from "../middleware/auth.js";
 import { availableInventoryVariants, parseCount } from "../services/inventoryVariants.js";
 import { InventoryError } from "../services/inventoryHistory.js";
 import { lockInventoryUsers } from "../services/inventoryLocks.js";
@@ -36,15 +36,16 @@ async function checkCard(cardId: string, variant: Variant) {
 collectorRouter.get("/", async (req: AuthRequest, res) => {
   try {
     const userId = req.user!.userId;
-    const [cards, entries, plans, ledger, policy, overrides] = await Promise.all([
+    const [cards, entries, plans, ledger, policy, overrides, isOperator] = await Promise.all([
       db.card.findMany({ select: { id: true, name: true, subtitle: true, cardNumber: true, setName: true, setCode: true, rarity: true, foilTypes: true, imageUrl: true, prices: { select: { variant: true, marketPrice: true } }, imageObjectKey: true }, orderBy: [{ setNumber: "asc" }, { collectorNumber: "asc" }, { id: "asc" }] }),
       db.inventoryEntry.findMany({ where: { userId }, select: { cardId: true, quantity: true, foilQuantity: true, holofoilQuantity: true } }),
       db.collectorPlan.findMany({ where: { userId } }),
       db.collectorLedger.findMany({ where: { userId }, orderBy: { occurredAt: "desc" } }),
       db.userInventoryPolicy.findUnique({ where: { userId } }),
       db.cardRetentionOverride.findMany({ where: { userId } }),
+      getOperatorAccess(userId),
     ]);
-    res.json({ cards, entries, plans, ledger, policy, overrides });
+    res.json({ cards, entries, plans, ledger, policy, overrides, isOperator });
   } catch (err) { handle(res, err); }
 });
 collectorRouter.put("/plans/:cardId/:variant", async (req: AuthRequest, res) => {

@@ -9,7 +9,7 @@ import { emptyPlan,zero } from "../utils/collector";
 vi.mock("../context/AuthContext",()=>({useAuth:()=>({user:{id:"owner",username:"owner"}})}));
 vi.mock("../services/api",()=>({collector:{data:vi.fn(),history:vi.fn(),rates:vi.fn(),savePlan:vi.fn(),addLedger:vi.fn(),deleteLedger:vi.fn(),health:vi.fn()},inventory:{createPreview:vi.fn(),commitPreview:vi.fn(),preview:vi.fn()}}));
 const card:CollectorCard={id:"a",name:"Mickey",subtitle:"Detective",cardNumber:"1/204",setName:"Set",setCode:"1",rarity:"Rare",foilTypes:["None","Silver"],imageUrl:"",imageObjectKey:null,prices:[{variant:"Normal",marketPrice:3},{variant:"Cold Foil",marketPrice:5}]};
-const data:CollectorData={cards:[card],entries:[{cardId:"a",quantity:2,foilQuantity:0,holofoilQuantity:0}],plans:[],ledger:[],policy:null,overrides:[]};
+const data:CollectorData={isOperator:false,cards:[card],entries:[{cardId:"a",quantity:2,foilQuantity:0,holofoilQuantity:0}],plans:[],ledger:[],policy:null,overrides:[]};
 function show(){return render(<MemoryRouter><CollectorPage/></MemoryRouter>);}
 beforeEach(()=>{
  vi.mocked(collector.data).mockResolvedValue(data);
@@ -17,6 +17,34 @@ beforeEach(()=>{
  vi.mocked(collector.rates).mockResolvedValue({date:new Date().toISOString().slice(0,10),rates:{USD:1,SGD:1.3},stale:false});
 });
 describe("collector workspace",()=>{
+ it("hides catalog health from regular users",async()=>{
+  show();
+  await screen.findByRole("heading",{name:"Collector workspace"});
+  expect(screen.queryByText("Catalog health (operator)")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button",{name:"Check catalog health"})).not.toBeInTheDocument();
+  expect(collector.health).not.toHaveBeenCalled();
+ });
+ it("shows catalog health only when the server grants effective operator access",async()=>{
+  const user=userEvent.setup();
+  vi.mocked(collector.data).mockResolvedValue({...data,isOperator:true});
+  vi.mocked(collector.health).mockResolvedValue({missingImages:1,uncachedImages:2,missingPrices:3,supplementalPromos:67});
+  show();
+  await user.click(await screen.findByText("Catalog health (operator)"));
+  await user.click(screen.getByRole("button",{name:"Check catalog health"}));
+  expect(await screen.findByText("Supplemental promos")).toBeInTheDocument();
+  expect(screen.getByText("67")).toBeInTheDocument();
+  expect(collector.health).toHaveBeenCalledTimes(1);
+ });
+ it("hides catalog health if permission was revoked since the page loaded",async()=>{
+  const user=userEvent.setup();
+  vi.mocked(collector.data).mockResolvedValue({...data,isOperator:true});
+  vi.mocked(collector.health).mockRejectedValue(Object.assign(new Error("Operator access required"),{status:403}));
+  show();
+  await user.click(await screen.findByText("Catalog health (operator)"));
+  await user.click(screen.getByRole("button",{name:"Check catalog health"}));
+  await waitFor(()=>expect(screen.queryByText("Catalog health (operator)")).not.toBeInTheDocument());
+  expect(screen.queryByText("Operator access required")).not.toBeInTheDocument();
+ });
  it("shows converted portfolio totals and missing variants with configurable targets",async()=>{
   const user=userEvent.setup();show();
   await screen.findByRole("heading",{name:"Collector workspace"});

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 
 const googleMocks = vi.hoisted(() => ({
@@ -116,6 +116,8 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("health and auth routes", () => {
   it("returns health status", async () => {
     await request(app).get("/api/health").expect(200, { status: "ok" });
@@ -152,6 +154,18 @@ describe("health and auth routes", () => {
     expect(res.body.user).toEqual({ id: "user_1", username: "jw", email: null, emailVerifiedAt: null, authProvider: "LOCAL" });
     expect(res.body.token).toEqual(expect.any(String));
     expect(prismaMock.user.create).toHaveBeenCalledWith({ data: { username: "jw", passwordHash: expect.any(String) } });
+  });
+
+  it("reserves configured operator usernames from public registration and Google auto-signup", async () => {
+    vi.stubEnv("OPERATOR_USERNAMES", " JW , jw1 ");
+    vi.stubEnv("REGISTER", "true");
+    await request(app).post("/api/auth/register").send({ username: "JW", password: "secret1" }).expect(409, { error: "Username already taken" });
+    expect(prismaMock.user.create).not.toHaveBeenCalled();
+    googleMocks.verifyIdToken.mockResolvedValue({getPayload: () => ({ sub: "google-new", email: "JW@Example.com", email_verified: true, name: "John Wong" })});
+    prismaMock.user.findUnique.mockResolvedValue(null);
+    prismaMock.user.create.mockResolvedValue({id:"new-user",username:"jw2"});
+    await request(app).post("/api/auth/google").send({ credential: "id-token" }).expect(201);
+    expect(prismaMock.user.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({username:"jw2"})}));
   });
 
   it("logs in with valid credentials and rejects missing, unknown, and bad-password users", async () => {

@@ -28,6 +28,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       SEARXNG_URL: ${SEARXNG_URL:-http://searxng:8080}
       REGISTER: ${REGISTER:-true}
+      OPERATOR_USERNAMES: ${OPERATOR_USERNAMES:-}
       PORT: "3001"
     depends_on:
       db:

@@ -15,7 +15,7 @@ export const marketplaceAdminRouter = Router();
  * Operator-only endpoints (design §7). Mounted at `/api/marketplace/admin`
  * (BEFORE the main marketplace router in app.ts) so these paths resolve before
  * B3's dynamic `:id` routes. Every handler is gated by `authenticateOperator`
- * (valid token + `isOperator === true`, 403 otherwise).
+ * (valid token + effective operator permission, 403 otherwise).
  */
 function sendError(res: Response, error: unknown): void {
   if (error instanceof MarketplaceError) {

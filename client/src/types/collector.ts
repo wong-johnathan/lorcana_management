@@ -13,6 +13,7 @@ export interface CollectorLedger {
   unitUsd: number; unitCostUsd: number | null; occurredAt: string; note: string;
 }
 export interface CollectorData {
+  isOperator: boolean;
   cards: CollectorCard[]; entries: (InventoryCountSet & { cardId: string })[];
   plans: CollectorPlan[]; ledger: CollectorLedger[]; policy: InventoryPolicy | null; overrides: CardRetentionOverride[];
 }
