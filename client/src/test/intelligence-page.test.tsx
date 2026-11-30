@@ -1,4 +1,4 @@
-import { render,screen,waitFor } from "@testing-library/react";
+import { act,fireEvent,render,screen,waitFor,within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach,describe,it,expect,vi } from "vitest";
@@ -39,8 +39,7 @@ describe("Market intelligence workspace",()=>{
   expect(screen.getByRole("link",{name:/Example source/})).toHaveAttribute("href","https://source.test/1");
   await user.click(screen.getByRole("tab",{name:"Opportunities"}));
   await screen.findByText("Buy candidate");
-  await user.selectOptions(screen.getByLabelText("Research category"),"buy");
-  await user.click(screen.getByRole("button",{name:"Apply filters"}));
+  await user.click(screen.getByRole("checkbox",{name:"Buy candidates"}));
   await waitFor(()=>expect(intelligence.opportunities).toHaveBeenLastCalledWith(expect.objectContaining({category:"buy"})));
   await user.click(screen.getByRole("button",{name:"Research →"}));
   await screen.findByRole("heading",{name:"Elsa – Spirit"});
@@ -60,22 +59,79 @@ describe("Market intelligence workspace",()=>{
   const scope=screen.getByLabelText("Research rarities");
   expect(Array.from(scope.children).map(el=>el.textContent)).toEqual(["Iconic","Enchanted","Special","Promo","Epic"]);
   await userEvent.click(screen.getByRole("tab",{name:"Opportunities"}));
-  await screen.findByRole("option",{name:"Promo"});
-  const rarity=screen.getByLabelText("Rarity") as HTMLSelectElement;
-  expect(Array.from(rarity.options).map(o=>o.textContent)).toEqual(["All premium rarities","Iconic","Enchanted","Special","Promo","Epic"]);
+  const rarity=screen.getByRole("group",{name:"Rarity"});
+  expect(within(rarity).getAllByRole("checkbox").map(el=>el.closest("label")?.textContent)).toEqual(["Iconic","Enchanted","Special","Promo","Epic"]);
  });
- it("shows a touch-accessible guide and updates the selected category explanation",async()=>{
+ it("shows a touch-accessible guide and descriptive checkboxes",async()=>{
   const user=userEvent.setup();show("/intelligence?section=opportunities");
   await screen.findByText("Buy candidate");
-  const category=screen.getByLabelText("Research category");
-  await user.selectOptions(category,"buy");
-  expect(category).toHaveAccessibleDescription(/fundamentals ≥70\/100.*evidence coverage ≥65%.*sentiment ≥60\/100/);
-  await user.click(screen.getByText(/About research categories/));
-  expect(screen.getByText(/Competitive-demand factor assessed at ≥70/)).toBeVisible();
-  expect(screen.getByText(/25% below the recorded price high/)).toBeVisible();
-  expect(screen.getByText(/does not require the full buy-candidate criteria/)).toBeVisible();
-  await user.selectOptions(category,"momentum");
-  expect(category).toHaveAccessibleDescription(/Price rose at least 5% over seven days/);
+  const buy=screen.getByRole("checkbox",{name:"Buy candidates"});
+  await user.click(buy);
+  expect(buy).toHaveAccessibleDescription(/fundamentals ≥70\/100.*evidence coverage ≥65%.*sentiment ≥60\/100/);
+  const summary=screen.getByText(/About research categories/);await user.click(summary);
+  const guide=within(summary.closest("details")!);
+  expect(guide.getByText(/Competitive-demand factor assessed at ≥70/)).toBeVisible();
+  expect(guide.getByText(/25% below the recorded price high/)).toBeVisible();
+  expect(guide.getByText(/does not require the full buy-candidate criteria/)).toBeVisible();
+  const momentum=screen.getByRole("checkbox",{name:"Momentum opportunities"});await user.click(momentum);
+  expect(momentum).toHaveAccessibleDescription(/Price rose at least 5% over seven days/);
+  expect(buy).toBeChecked();expect(momentum).toBeChecked();
+  await waitFor(()=>expect(intelligence.opportunities).toHaveBeenLastCalledWith(expect.objectContaining({category:"buy,momentum",page:1})));
+ });
+ it("applies multiple rarities and categories immediately, clears them and resets pagination",async()=>{
+  const user=userEvent.setup();
+  vi.mocked(intelligence.opportunities).mockImplementation(async filters=>({asOf:now,items:[opportunity],total:100,page:Number(filters.page),limit:40,rarities:["Iconic","Enchanted","Special","Promo","Epic"]}));
+  show("/intelligence?section=opportunities");await screen.findByText("Page 1 of 3");
+  await user.click(screen.getByRole("button",{name:"Next"}));await screen.findByText("Page 2 of 3");
+  await user.click(screen.getByRole("checkbox",{name:"Buy candidates"}));
+  await user.click(screen.getByRole("checkbox",{name:"Momentum opportunities"}));
+  await user.click(screen.getByRole("checkbox",{name:"Promo"}));
+  await user.click(screen.getByRole("checkbox",{name:"Iconic"}));
+  await waitFor(()=>expect(intelligence.opportunities).toHaveBeenLastCalledWith(expect.objectContaining({category:"buy,momentum",rarity:"Iconic,Promo",page:1})));
+  expect(screen.queryByRole("button",{name:"Apply filters"})).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button",{name:"Clear filters"}));
+  await waitFor(()=>expect(intelligence.opportunities).toHaveBeenLastCalledWith(expect.objectContaining({category:"all",rarity:"",page:1})));
+ });
+ it("debounces both text searches for exactly 300ms and does not require a submit",async()=>{
+  vi.useFakeTimers();
+  try{
+   const view=show("/intelligence?section=opportunities");await act(async()=>{});
+   vi.mocked(intelligence.opportunities).mockClear();
+   const search=screen.getByRole("searchbox",{name:"Search card / set"});
+   fireEvent.change(search,{target:{value:"El"}});await act(async()=>{await vi.advanceTimersByTimeAsync(299);});expect(intelligence.opportunities).not.toHaveBeenCalled();
+   fireEvent.change(search,{target:{value:"Elsa"}});await act(async()=>{await vi.advanceTimersByTimeAsync(299);});expect(intelligence.opportunities).not.toHaveBeenCalled();
+   await act(async()=>{await vi.advanceTimersByTimeAsync(1);});expect(intelligence.opportunities).toHaveBeenCalledTimes(1);expect(intelligence.opportunities).toHaveBeenLastCalledWith(expect.objectContaining({search:"Elsa",page:1}));
+   view.unmount();show("/intelligence?section=research");await act(async()=>{});vi.mocked(intelligence.search).mockClear();
+   fireEvent.change(screen.getByRole("searchbox",{name:"Search research cards"}),{target:{value:"Iconic"}});
+   await act(async()=>{await vi.advanceTimersByTimeAsync(299);});expect(intelligence.search).not.toHaveBeenCalled();
+   await act(async()=>{await vi.advanceTimersByTimeAsync(1);});expect(intelligence.search).toHaveBeenCalledWith("Iconic");
+   expect(screen.queryByRole("button",{name:"Find card"})).not.toBeInTheDocument();
+  }finally{vi.useRealTimers();}
+ });
+ it("validates and automatically applies price ranges without invalid requests",async()=>{
+  const user=userEvent.setup();show("/intelligence?section=opportunities");await screen.findByText("Buy candidate");
+  vi.mocked(intelligence.opportunities).mockClear();
+  const min=screen.getByLabelText("Min price (USD)"),max=screen.getByLabelText("Max price (USD)");
+  fireEvent.change(min,{target:{value:"50"}});fireEvent.change(max,{target:{value:"10"}});
+  expect(screen.getByRole("alert")).toHaveTextContent("Minimum price cannot exceed maximum price");
+  await act(async()=>{await new Promise(r=>setTimeout(r,330));});expect(intelligence.opportunities).not.toHaveBeenCalled();
+  fireEvent.change(max,{target:{value:"80"}});await waitFor(()=>expect(intelligence.opportunities).toHaveBeenLastCalledWith(expect.objectContaining({minPrice:"50",maxPrice:"80",page:1})));
+  await user.click(screen.getByRole("button",{name:"Clear filters"}));expect(min).toHaveValue(1);expect(max).toHaveValue(null);
+ });
+ it("opens mobile filters in a sheet, updates without Apply and preserves selections on close",async()=>{
+  const descriptor=Object.getOwnPropertyDescriptor(window,"matchMedia");
+  Object.defineProperty(window,"matchMedia",{configurable:true,value:vi.fn(()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn()}))});
+  try{
+   const user=userEvent.setup();show("/intelligence?section=opportunities");await screen.findByText("Buy candidate");
+   expect(screen.queryByRole("group",{name:"Rarity"})).not.toBeInTheDocument();expect(screen.queryByRole("table")).not.toBeInTheDocument();
+   const trigger=screen.getByRole("button",{name:"Filters"});await user.click(trigger);
+   const sheet=screen.getByRole("dialog",{name:"Opportunity filters"});expect(document.body.style.overflow).toBe("hidden");
+   await user.click(within(sheet).getByRole("checkbox",{name:"Iconic"}));await user.click(within(sheet).getByRole("checkbox",{name:"Promo"}));
+   await waitFor(()=>expect(intelligence.opportunities).toHaveBeenLastCalledWith(expect.objectContaining({rarity:"Iconic,Promo",page:1})));
+   await user.click(within(sheet).getByRole("button",{name:/Show (?:\d+ )?results?/}));
+   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();expect(document.body.style.overflow).toBe("");expect(trigger).toHaveFocus();
+   await user.click(screen.getByRole("button",{name:"Filters (2)"}));expect(screen.getByRole("checkbox",{name:"Iconic"})).toBeChecked();
+  }finally{if(descriptor)Object.defineProperty(window,"matchMedia",descriptor);else Reflect.deleteProperty(window,"matchMedia");}
  });
  it("hides operator controls and does not load bulk status for regular members",async()=>{
   show();await screen.findByRole("heading",{name:"AI daily briefing"});

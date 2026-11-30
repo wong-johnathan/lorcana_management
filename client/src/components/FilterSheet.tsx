@@ -65,7 +65,7 @@ export default function FilterSheet({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-gray-700 px-3 py-1.5 text-sm text-gray-300 hover:border-gray-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+            className="min-h-[44px] rounded-lg border border-gray-700 px-3 py-1.5 text-sm text-gray-300 hover:border-gray-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           >
             Close
           </button>
@@ -77,9 +77,9 @@ export default function FilterSheet({
           <button
             type="button"
             onClick={onClose}
-            className="w-full rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-semibold text-gray-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-900"
+            className="w-full min-h-[44px] rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-semibold text-gray-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-900"
           >
-            {typeof resultCount === "number" ? `Show ${resultCount} results` : "Show results"}
+            {typeof resultCount === "number" ? `Show ${resultCount} ${resultCount === 1 ? "result" : "results"}` : "Show results"}
           </button>
         </div>
       </div>

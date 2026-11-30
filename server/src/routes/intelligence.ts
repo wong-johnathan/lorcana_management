@@ -55,8 +55,9 @@ intelligenceRouter.post("/bulk/:action",authenticateOperator,wrap(req=>{
   return intelligenceService.bulk.control(generation,action);
 }));
 intelligenceRouter.get("/opportunities",wrap(req=>{
-  const category=str(req.query.category,"all") as Category;
-  if(!categories.includes(category))throw new IntelligenceError(400,"Invalid research category");
+  const selected=[...new Set(str(req.query.category,"all").split(",").map(value=>value.trim() as Category))];
+  if(selected.some(value=>!categories.includes(value)))throw new IntelligenceError(400,"Invalid research category");
+  const category:Category|Category[]=selected.includes("all")?"all":selected.length===1?selected[0]:selected;
   const minPrice=number(req.query.minPrice,1,0,1e9),maxPrice=number(req.query.maxPrice,1e9,0,1e9);
   if(minPrice>maxPrice)throw new IntelligenceError(400,"Minimum price exceeds maximum");
   return intelligenceService.screen({category,search:str(req.query.search),rarity:str(req.query.rarity),minPrice,maxPrice,page:number(req.query.page,1,1,10000,true)});
