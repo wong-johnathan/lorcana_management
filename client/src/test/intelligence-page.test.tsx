@@ -11,7 +11,7 @@ const now="2026-11-30T00:00:00Z";
 const card:IntelCard={id:"a",name:"Elsa",subtitle:"Spirit",cardNumber:"1/204",setName:"First",setCode:"1",rarity:"Enchanted",foilTypes:["None","Lava"],imageUrl:""};
 const changes=[1,7,30,90].map(days=>({days,from:"2026-11-01T00:00:00Z",change:days===90?null:7}));
 const technical:Technical={price:20,sourceUpdatedAt:now,observations:20,changes,low:15,high:25,average7:20,average30:21,median30:25,volatility:4,drawdown:-20,relative7:1};
-const payload={summary:{text:"Cited collector interest",sources:["S1"]},positives:[{text:"Positive source",sources:["S1"]}],risks:[],catalysts:[],sentiment:{score:75,confidence:"Low",samples:[{source:"S1",rating:1,reason:"Positive"}]},pillars:[{key:"scarcity",label:"Scarcity",weight:25,score:80,reason:"Metadata proxy",sources:[]}],fundamentalScore:82,fundamentalCoverage:75,evidence:[{id:"S1",title:"Example source",url:"https://source.test/1",domain:"source.test",category:"Community",retrievedAt:now,publishedAt:null,excerpt:"Public excerpt"}],sourceUpdatedAt:now,generatedAt:now,confidence:"Medium"};
+const payload={summary:{text:"Cited collector interest",sources:["S1"]},positives:[{text:"Positive source",sources:["S1"]}],risks:[],catalysts:[],sentiment:{score:75,confidence:"Low",samples:[{source:"S1",rating:1,reason:"Positive"}]},pillars:[{key:"scarcity",label:"Scarcity",weight:25,score:80,reason:"Metadata proxy",sources:[]}],fundamentalScore:82,fundamentalCoverage:75,evidence:[{id:"S1",title:"Example source",url:"https://source.test/1",domain:"source.test",category:"Community",retrievedAt:now,publishedAt:null,excerpt:"Public excerpt"}],sourceUpdatedAt:now,generatedAt:now,confidence:"Medium",model:"deepseek-v4-pro" as const,searchProvider:"deepseek" as const};
 const report:ReportView={status:"COMPLETED",updatedAt:now,payload};
 const none:ReportView={status:"NONE",updatedAt:null,payload:null};
 const opportunity:Opportunity={card,variant:"normal",technical,fundamentalScore:82,fundamentalCoverage:75,sentimentScore:75,confidence:"Medium",referencePrice:25,discount:20,signal:"Buy candidate",category:"buy",reason:"Evidence supports research",researchedAt:now,competitiveScore:70};
@@ -31,6 +31,7 @@ describe("Market intelligence workspace",()=>{
   const user=userEvent.setup();show();
   await screen.findByRole("heading",{name:"AI daily briefing"});
   expect(screen.getByText("Bullish")).toBeInTheDocument();
+  expect(screen.getByText("Analysis: DeepSeek V4 Pro · Search: DeepSeek Search")).toBeInTheDocument();
   expect(screen.getByRole("img",{name:"Normalized Lorcana market price index"})).toBeInTheDocument();
   await user.click(screen.getByRole("button",{name:"7D"}));
   expect(screen.getByText("Not enough comparable price observations for a chart.")).toBeInTheDocument();

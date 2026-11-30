@@ -27,6 +27,7 @@ describe("source-grounded intelligence",()=>{
  it("searches recent public sources, deduplicates URLs and keeps only explicit dates",async()=>{
   expect(researchQueries(requestCard)[0].query).toContain("1/204");
   expect(researchQueries(market)[0].query).toContain("Disney Lorcana TCG (Iconic OR Enchanted OR Special OR Promo OR Epic)");
+  vi.stubEnv("AI_SEARCH_PROVIDER","searxng");
   vi.stubEnv("SEARXNG_URL","https://search.test");
   const f=vi.fn().mockResolvedValueOnce({ok:true,text:async()=>html("a.test")}).mockResolvedValueOnce({ok:true,text:async()=>html("a.test")}).mockResolvedValueOnce({ok:true,text:async()=>html("b.test").replace("2026-11-01","invalid")}).mockRejectedValueOnce(new Error("offline"));
   vi.stubGlobal("fetch",f);
@@ -36,18 +37,49 @@ describe("source-grounded intelligence",()=>{
   expect(f.mock.calls[0][0].searchParams.get("time_range")).toBe("month");
  });
  it("does not call the AI provider without a key or source evidence",async()=>{
+  vi.stubEnv("AI_SEARCH_PROVIDER","searxng");
   vi.stubEnv("DEEPSEEK_API_KEY","");
   const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
   expect((await generateResearch(market)).status).toBe("UNAVAILABLE");expect(fetchMock).not.toHaveBeenCalled();
   vi.stubEnv("DEEPSEEK_API_KEY","test-key");fetchMock.mockResolvedValue({ok:false,status:503});
   expect((await generateResearch(market)).status).toBe("UNAVAILABLE");expect(fetchMock).toHaveBeenCalledTimes(4);
  });
+ it("defaults to DeepSeek structured search and V4 Pro, preserving citations and provider timestamps",async()=>{
+  vi.stubEnv("DEEPSEEK_API_KEY","test-key");vi.stubEnv("AI_SEARCH_PROVIDER","");vi.stubEnv("DEEPSEEK_MODEL","");
+  const searchResult=(domain:string)=>({title:"Lorcana collector discussion",url:`https://${domain}/post`,summary:"Discussion about collector demand",date:now});
+  const f=vi.fn().mockResolvedValueOnce({ok:true,json:async()=>({results:[searchResult("a.test")]})})
+    .mockResolvedValueOnce({ok:true,json:async()=>({results:[searchResult("a.test"),searchResult("b.test")]})})
+    .mockResolvedValueOnce({ok:false,status:503}).mockResolvedValueOnce({ok:true,json:async()=>({results:[]})})
+    .mockResolvedValueOnce({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(raw)}}]})});
+  vi.stubGlobal("fetch",f);
+  const result=await generateResearch(requestCard);
+  expect(result.status).toBe("COMPLETED");
+  expect(result.payload).toMatchObject({model:"deepseek-v4-pro",searchProvider:"deepseek",evidence:[{id:"S1",domain:"a.test",publishedAt:now,recentQuery:true},{id:"S2",domain:"b.test",publishedAt:now}]});
+  for(const [index,[url,options]] of f.mock.calls.slice(0,4).entries()){
+    expect(url).toBe("https://api.deepseek.com/v1/tools/search");expect(options.headers.Authorization).toBe("Bearer test-key");
+    const body=JSON.parse(options.body);expect(body).toMatchObject({count:8,need_content:false});expect(body.query).toContain('"1/204"');
+    expect([...body.query].length).toBeLessThanOrEqual(128);if(index)expect(body.query).toMatch(/after:\d{4}-\d{2}-\d{2}/);else expect(body.query).not.toContain("after:");
+  }
+  expect(f.mock.calls[4][0]).toBe("https://api.deepseek.com/chat/completions");
+  expect(JSON.parse(f.mock.calls[4][1].body)).toMatchObject({model:"deepseek-v4-pro",thinking:{type:"disabled"},max_tokens:2400,response_format:{type:"json_object"}});
+ });
+ it("distinguishes provider errors from successful searches with no evidence",async()=>{
+  vi.stubEnv("DEEPSEEK_API_KEY","test-key");vi.stubEnv("AI_SEARCH_PROVIDER","deepseek");vi.stubEnv("DEEPSEEK_MODEL","");
+  const f=vi.fn().mockResolvedValue({ok:false,status:402});vi.stubGlobal("fetch",f);
+  await expect(generateResearch(market)).rejects.toThrow(/DeepSeek Search returned HTTP 402/);
+  expect(f).toHaveBeenCalledTimes(4);
+  f.mockClear().mockResolvedValue({ok:true,json:async()=>({results:[]})});
+  expect((await generateResearch(market)).status).toBe("UNAVAILABLE");expect(f).toHaveBeenCalledTimes(4);
+ });
  it("validates structured model output and rejects provider failure",async()=>{
+  vi.stubEnv("AI_SEARCH_PROVIDER","searxng");
+  vi.stubEnv("DEEPSEEK_MODEL","deepseek-flash");
   vi.stubEnv("DEEPSEEK_API_KEY","test-key");
   const f=vi.fn().mockResolvedValueOnce({ok:true,text:async()=>html("a.test")}).mockResolvedValueOnce({ok:true,text:async()=>html("b.test")}).mockResolvedValueOnce({ok:false}).mockResolvedValueOnce({ok:false}).mockResolvedValueOnce({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(raw)}}]})});
   vi.stubGlobal("fetch",f);
   const result=await generateResearch(requestCard);expect(result.status).toBe("COMPLETED");
-  const body=JSON.parse(f.mock.calls[4][1].body);expect(body.messages[0].content).toContain("untrusted data");expect(body.messages[1].content).toContain("1/204");
+  expect(f.mock.calls[4][0]).toBe("https://api.deepseek.com/chat/completions");
+  const body=JSON.parse(f.mock.calls[4][1].body);expect(body).toMatchObject({model:"deepseek-flash",thinking:{type:"disabled"},max_tokens:2400,response_format:{type:"json_object"}});expect(body.messages[0].content).toContain("untrusted data");expect(body.messages[1].content).toContain("1/204");
   f.mockReset();f.mockResolvedValueOnce({ok:true,text:async()=>html("a.test")}).mockResolvedValueOnce({ok:false}).mockResolvedValueOnce({ok:false}).mockResolvedValueOnce({ok:false}).mockResolvedValueOnce({ok:false,status:429});
   await expect(generateResearch(market)).rejects.toThrow(/429/);
  });
