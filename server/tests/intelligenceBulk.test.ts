@@ -75,6 +75,14 @@ describe("durable bulk collectible research",()=>{
     deps.research.mockResolvedValue("completed");await bulk.control(job.generation,"resume");await bulk.kick();
     expect((await bulk.status()).job).toMatchObject({status:"COMPLETED",processed:7,completed:2,failed:5});
   });
+  it("pauses immediately for actionable account/provider errors and preserves a useful safe reason",async()=>{
+    const {bulk,deps}=fixture();
+    deps.research.mockResolvedValueOnce({status:"failed",failure:{message:"DeepSeek Search returned HTTP 402 — insufficient balance",stop:true}});
+    const job=(await bulk.start()).job!;await bulk.kick();
+    expect((await bulk.status()).job).toMatchObject({status:"PAUSED",processed:1,failed:1,message:expect.stringContaining("HTTP 402")});
+    expect(deps.research).toHaveBeenCalledTimes(1);
+    await bulk.control(job.generation,"resume");await bulk.kick();expect((await bulk.status()).job).toMatchObject({status:"COMPLETED",processed:7,completed:6,failed:1});
+  });
   it("handles missing snapshots, empty catalog, failed persistence or interrupted worker safely",async()=>{
     const {bulk,deps,store}=fixture();
     deps.configured.mockReturnValue(false);await expect(bulk.start()).rejects.toMatchObject({status:409});

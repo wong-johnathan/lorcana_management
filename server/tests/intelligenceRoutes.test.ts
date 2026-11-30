@@ -12,10 +12,10 @@ const app=express().use(express.json()).use("/api/intelligence",intelligenceRout
 const token=signToken({userId:"actual-user",username:"collector"});
 const call=(method:"get"|"post",path:string)=>request(app)[method]("/api/intelligence"+path).set("Authorization","Bearer "+token);
 beforeEach(()=>{resetPrismaMock();db.user.findUnique.mockResolvedValue({id:"actual-user",disabledAt:null});for(const m of Object.values({...mocks,...bulk}))m.mockReset().mockResolvedValue({ok:true});vi.spyOn(console,"error").mockImplementation(()=>{});});
-afterEach(()=>vi.unstubAllEnvs());
+afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();});
 describe("authenticated-only market intelligence routes",()=>{
  it("blocks unauthenticated access to every read and generation endpoint before data work",async()=>{
-  for(const path of ["/overview","/opportunities","/cards","/cards/card1?variant=normal","/bulk"])await request(app).get("/api/intelligence"+path).expect(401);
+  for(const path of ["/overview","/opportunities","/cards","/cards/card1?variant=normal","/bulk","/bulk/check"])await request(app).get("/api/intelligence"+path).expect(401);
   for(const path of ["/briefing/research","/cards/card1/research","/advisor","/bulk/start","/bulk/pause","/bulk/resume","/bulk/cancel"])await request(app).post("/api/intelligence"+path).send({}).expect(401);
   await request(app).get("/api/intelligence/overview").set("Authorization","Bearer bad").expect(401);
   expect(db.user.findUnique).not.toHaveBeenCalled();expect(mocks.overview).not.toHaveBeenCalled();expect(mocks.advisor).not.toHaveBeenCalled();
@@ -46,11 +46,15 @@ describe("authenticated-only market intelligence routes",()=>{
   db.user.findUnique.mockResolvedValue({id:"actual-user",username:"collector",isOperator:false,disabledAt:null});
   await call("get","/overview").expect(200,{ok:true,isOperator:false});
   await call("get","/bulk").expect(403);
+  const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);await call("get","/bulk/check").expect(403);expect(fetchMock).not.toHaveBeenCalled();
   for(const path of ["/start","/pause","/resume","/cancel"])await call("post","/bulk"+path).send({generation:"current"}).expect(403);
   expect(bulk.start).not.toHaveBeenCalled();expect(bulk.control).not.toHaveBeenCalled();
   vi.stubEnv("OPERATOR_USERNAMES"," collector ");
   await call("get","/overview").expect(200,{ok:true,isOperator:true});
-  await call("get","/bulk").expect(200);await call("post","/bulk/start").send({}).expect(202);
+  vi.stubEnv("DEEPSEEK_API_KEY","mock-secret");vi.stubEnv("DEEPSEEK_MODEL","");vi.stubEnv("AI_SEARCH_PROVIDER","");
+  const config=await call("get","/bulk").expect(200);expect(config.body.configuration).toMatchObject({hasApiKey:true,model:"deepseek-v4-pro",searchProvider:"deepseek"});expect(JSON.stringify(config.body)).not.toContain("mock-secret");
+  fetchMock.mockResolvedValueOnce({ok:false,status:401});await call("get","/bulk/check").expect(200).expect(res=>expect(res.body).toMatchObject({ok:false,message:expect.stringContaining("HTTP 401")}));
+  await call("post","/bulk/start").send({}).expect(202);
   for(const action of ["pause","resume","cancel"])await call("post","/bulk/"+action).send({generation:"current"}).expect(200);
   expect(bulk.control).toHaveBeenLastCalledWith("current","cancel");
   await call("post","/bulk/bogus").send({generation:"current"}).expect(400);

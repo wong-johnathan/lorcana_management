@@ -71,6 +71,14 @@ describe("source-grounded intelligence",()=>{
   f.mockClear().mockResolvedValue({ok:true,json:async()=>({results:[]})});
   expect((await generateResearch(market)).status).toBe("UNAVAILABLE");expect(f).toHaveBeenCalledTimes(4);
  });
+ it("identifies truncated, empty and invalid model reports without exposing provider output",async()=>{
+  vi.stubEnv("DEEPSEEK_API_KEY","test-key");vi.stubEnv("AI_SEARCH_PROVIDER","deepseek");vi.stubEnv("DEEPSEEK_MODEL","");
+  const search={ok:true,json:async()=>({results:[{title:"Lorcana",url:"https://a.test/post",summary:"Collector evidence",date:now}]})};
+  for(const [choice,expected] of [[{finish_reason:"length",message:{content:"secret partial"}},"truncated"],[{message:{content:"  "}},"empty report"],[{message:{content:"secret invalid"}},"invalid report JSON"]] as const){
+    const f=vi.fn().mockResolvedValueOnce(search).mockResolvedValueOnce(search).mockResolvedValueOnce(search).mockResolvedValueOnce(search).mockResolvedValueOnce({ok:true,json:async()=>({choices:[choice]})});vi.stubGlobal("fetch",f);
+    await expect(generateResearch(requestCard)).rejects.toThrow(expected);
+  }
+ });
  it("validates structured model output and rejects provider failure",async()=>{
   vi.stubEnv("AI_SEARCH_PROVIDER","searxng");
   vi.stubEnv("DEEPSEEK_MODEL","deepseek-flash");

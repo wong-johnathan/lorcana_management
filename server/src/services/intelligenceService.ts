@@ -3,6 +3,7 @@ import { availableInventoryVariants, type InventoryVariant } from "./inventoryVa
 import { DEFAULT_INVENTORY_POLICY, resolveKeepCounts, type InventoryCounts } from "./inventoryPolicy.js";
 import { createBulkResearch, type BulkOutcome } from "./intelligenceBulk.js";
 import { IntelligenceError } from "./intelligenceErrors.js";
+import { researchFailure, storedResearchFailure, type ResearchFailure } from "./researchFailure.js";
 export { IntelligenceError } from "./intelligenceErrors.js";
 import { aiConfigured, generateResearch, type ResearchPayload, type ResearchRequest } from "./intelligenceAI.js";
 import {
@@ -15,7 +16,7 @@ export const cardSelect = {
   setCode:true,setNumber:true,rarity:true,foilTypes:true,imageUrl:true,color:true,cardType:true,inkCost:true,abilities:true,
 } satisfies Prisma.CardSelect;
 
-export type ReportView = { status:"NONE"|"PENDING"|"COMPLETED"|"UNAVAILABLE"|"FAILED"|"NOT_CONFIGURED"; updatedAt:string|null; payload:ResearchPayload|null };
+export type ReportView = { status:"NONE"|"PENDING"|"COMPLETED"|"UNAVAILABLE"|"FAILED"|"NOT_CONFIGURED"; updatedAt:string|null; payload:ResearchPayload|null; failure?:ResearchFailure };
 export type Opportunity = {
   card: Printing["card"]; variant: InventoryVariant; technical: Printing["technical"];
   fundamentalScore:number|null; fundamentalCoverage:number; sentimentScore:number|null; confidence:string;
@@ -29,7 +30,8 @@ export type Objective=typeof objectives[number];
 function reportView(report:MarketIntelligenceReport|null|undefined, now=Date.now()):ReportView {
   if(!report)return {status:aiConfigured()?"NONE":"NOT_CONFIGURED",updatedAt:null,payload:null};
   const status=report.status==="PENDING"&&now-+report.updatedAt>10*60_000?"FAILED":report.status as ReportView["status"];
-  return {status,updatedAt:report.updatedAt.toISOString(),payload:report.payload as unknown as ResearchPayload|null};
+  if(status==="FAILED")return {status,updatedAt:report.updatedAt.toISOString(),payload:null,failure:storedResearchFailure(report.payload)};
+  return {status,updatedAt:report.updatedAt.toISOString(),payload:status==="PENDING"?null:report.payload as unknown as ResearchPayload|null};
 }
 const round=(v:number)=>Math.round(v*100)/100;
 const payloadOf=(r:ReportView|undefined):ResearchPayload|null=>r?.status==="COMPLETED"?r.payload:null;
@@ -186,15 +188,16 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
     let finish!:()=>void;
     const completion=new Promise<void>(resolve=>{finish=resolve;});active.set(key,completion);
     try{
-      await db.marketIntelligenceReport.upsert({where:{key},create:{...scope,status:"PENDING"},update:{status:"PENDING"}});
+      await db.marketIntelligenceReport.upsert({where:{key},create:{...scope,status:"PENDING"},update:{status:"PENDING",payload:{}}});
     }catch(e){active.delete(key);finish();throw e;}
     void (async()=>{
       try{
         const result=await dependencies.generate(req);
         await db.marketIntelligenceReport.update({where:{key},data:{status:result.status,payload:result.payload as unknown as Prisma.InputJsonValue}});
       }catch(err){
-        console.error("Market intelligence generation failed:",err instanceof Error?err.message:"Unknown error");
-        try{await db.marketIntelligenceReport.update({where:{key},data:{status:"FAILED"}});}catch(e){console.error("Unable to save intelligence status",e);}
+        const failure=researchFailure(err);
+        console.error("Market intelligence generation failed:",failure.message);
+        try{await db.marketIntelligenceReport.update({where:{key},data:{status:"FAILED",payload:{failure}}});}catch(e){console.error("Unable to save intelligence status",e);}
       }finally{active.delete(key);finish();}
     })();
     return {status:"PENDING",updatedAt:new Date().toISOString(),payload:null};
@@ -214,7 +217,10 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
       if(existing?.status==="COMPLETED")return "skipped";
       // A request interrupted by a restart can be retried after the normal
       // cooldown; never count it as finished just because its lease is stale.
-      if(existing?.status==="PENDING"&&!active.has(key)&&Date.now()-+existing.updatedAt<15*60_000)return "waiting";
+      // A previously failed/unavailable report within the retry cooldown is
+      // not a NEW failure. Wait automatically instead of immediately pausing a
+      // restarted bulk run based on cached errors from the old configuration.
+      if(existing&&!active.has(key)&&Date.now()-+existing.updatedAt<15*60_000)return "waiting";
       let report:ReportView;
       try{report=await start(cardRequest(m,card,task.variant),m.run);}
       catch(e){if(e instanceof IntelligenceError&&e.status===429)return "waiting";throw e;}
@@ -226,7 +232,7 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
       }
       if(report.status==="NOT_CONFIGURED")return "disabled";
       if(report.status==="PENDING")return "waiting";
-      return report.status==="COMPLETED"?"completed":report.status==="UNAVAILABLE"?"unavailable":"failed";
+      return report.status==="COMPLETED"?"completed":report.status==="UNAVAILABLE"?"unavailable":report.failure?{status:"failed",failure:report.failure}:"failed";
     },
   });
   async function selectedCard(id:string,variant:InventoryVariant){

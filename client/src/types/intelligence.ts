@@ -14,7 +14,7 @@ export interface ResearchPayload {
  pillars:{key:string;label:string;weight:number;score:number|null;reason:string;sources:string[]}[];
  fundamentalScore:number|null;fundamentalCoverage:number;evidence:Evidence[];sourceUpdatedAt:string|null;generatedAt:string;technicalAtResearch?:Technical;model?:"deepseek-v4-pro"|"deepseek-flash";searchProvider?:"deepseek"|"searxng";confidence:string;
 }
-export interface ReportView {status:"NONE"|"PENDING"|"COMPLETED"|"UNAVAILABLE"|"FAILED"|"NOT_CONFIGURED";updatedAt:string|null;payload:ResearchPayload|null}
+export interface ReportView {status:"NONE"|"PENDING"|"COMPLETED"|"UNAVAILABLE"|"FAILED"|"NOT_CONFIGURED";updatedAt:string|null;payload:ResearchPayload|null;failure?:{message:string;stop:boolean}}
 export interface Opportunity {
  card:IntelCard;variant:InventoryVariant;technical:Technical;fundamentalScore:number|null;fundamentalCoverage:number;sentimentScore:number|null;confidence:string;
  referencePrice:number|null;discount:number|null;signal:string;category:string;reason:string;researchedAt:string|null;competitiveScore:number|null;
@@ -45,4 +45,6 @@ export interface BulkResearchJob {
  sourceUpdatedAt:string|null; startedAt:string|null; finishedAt:string|null; message:string|null;
  current:{cardId:string;variant:InventoryVariant;label:string}|null;
 }
-export interface BulkResearchStatus {configured:boolean;job:BulkResearchJob|null}
+export interface AiConfiguration {hasApiKey:boolean;model:"deepseek-v4-pro"|"deepseek-flash"|null;searchProvider:"deepseek"|"searxng"|null;error:string|null;configured:boolean}
+export interface AiConnectionCheck {ok:boolean;message:string}
+export interface BulkResearchStatus {configured:boolean;job:BulkResearchJob|null;configuration?:AiConfiguration}

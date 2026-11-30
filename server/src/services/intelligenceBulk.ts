@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { MarketIntelligenceBulkJob, PrismaClient } from "@prisma/client";
+import type { ResearchFailure } from "./researchFailure.js";
 import { IntelligenceError } from "./intelligenceErrors.js";
 import { availableInventoryVariants, type InventoryVariant } from "./inventoryVariants.js";
 import { INTELLIGENCE_RARITIES, isIntelligenceRarity, type MarketData, type MarketRun } from "./intelligenceMetrics.js";
@@ -9,7 +10,7 @@ const LEASE_MS = 3 * 60_000; // exceeds the provider's bounded search + generati
 const MAX_FAILURES = 5;
 export type BulkAction = "pause" | "resume" | "cancel";
 export type BulkTask = { cardId: string; variant: InventoryVariant; label: string };
-export type BulkOutcome = "completed" | "skipped" | "failed" | "unavailable" | "waiting" | "disabled";
+export type BulkOutcome = "completed" | "skipped" | "failed" | "unavailable" | "waiting" | "disabled" | {status:"failed";failure:ResearchFailure};
 type Dependencies = {
   configured: () => boolean;
   latest: () => Promise<MarketData>;
@@ -65,18 +66,21 @@ export function createBulkResearch(db: PrismaClient, deps: Dependencies) {
         // Renew the lease and atomically check the job still wants another report.
         const renewed = await jobs.updateMany({where: {...scope, status: "RUNNING", cursor: current.cursor}, data: {leaseUntil: new Date(Date.now() + LEASE_MS), message: null}});
         if (!renewed.count) return;
-        const result = await deps.research(market, items[current.cursor]);
+        const outcome = await deps.research(market, items[current.cursor]);
+        const result=typeof outcome==="string"?outcome:outcome.status;
+        const failure=typeof outcome==="string"?undefined:outcome.failure;
         if (result === "waiting") {
-          await jobs.updateMany({where: {...scope, status: "RUNNING"}, data: {message: "Waiting for an existing research request or available AI capacity. Retrying automatically."}});
+          await jobs.updateMany({where: {...scope, status: "RUNNING"}, data: {message: "Waiting for an existing research request, its retry cooldown, or available AI capacity. Retrying automatically."}});
           return;
         }
         if (result === "disabled") { await pause("AI provider is not configured. Configure it before resuming."); return; }
         const failures = result === "failed" ? current.consecutiveFailures + 1 : 0;
         // Account for a report that finishes after Pause/Cancel was pressed, but
         // never advance a replaced run or change its requested control state.
-        const advanced = await jobs.updateMany({where: {...scope, cursor: current.cursor}, data: {cursor: {increment: 1}, [result]: {increment: 1}, consecutiveFailures: failures}});
+        const advanced = await jobs.updateMany({where: {...scope, cursor: current.cursor}, data: {cursor: {increment: 1}, [result]: {increment: 1}, consecutiveFailures: failures, ...(failure?{message:`Last failure: ${failure.message}`}:{})}});
         if (!advanced.count) return;
-        if (failures >= MAX_FAILURES) { await pause("Paused after five consecutive research failures. Check the AI provider and resume when ready."); return; }
+        if(failure?.stop){await pause(`Paused after provider failure: ${failure.message}`);return;}
+        if (failures >= MAX_FAILURES) { await pause(`Paused after five consecutive research failures. ${failure?.message??"Check the AI provider and resume when ready."}`); return; }
       }
     } catch (error) {
       console.error("Bulk market intelligence worker failed:", error);

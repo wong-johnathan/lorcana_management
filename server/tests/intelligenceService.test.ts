@@ -2,6 +2,7 @@ import { afterEach,beforeEach,describe,it,expect,vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { createIntelligenceService } from "../src/services/intelligenceService.js";
 import { unavailableResearch, type generateResearch, type ResearchRequest } from "../src/services/intelligenceAI.js";
+import { httpFailure } from "../src/services/researchFailure.js";
 import { mockBulkJobs } from "./bulkJobMock";
 import { prismaMock as db,resetPrismaMock } from "./prismaMock";
 import { DAY_MS, INTELLIGENCE_RARITIES, type IntelCard } from "../src/services/intelligenceMetrics.js";
@@ -98,6 +99,20 @@ describe("market intelligence service",()=>{
   expect(generate).not.toHaveBeenCalled();expect((await service.bulk.status()).job).toMatchObject({status:"RUNNING",processed:0});
   reports.get(key).updatedAt=new Date(Date.now()-16*60_000);
   await service.bulk.kick();expect(generate).toHaveBeenCalledTimes(1);expect((await service.bulk.status()).job).toMatchObject({status:"COMPLETED",completed:1});
+ });
+ it("does not count a recent cached failed report as a new bulk failure after restart",async()=>{
+  const {service,generate,reports}=fixture([cards[0]]);mockBulkJobs();
+  const key="CARD:32:card0:normal";reports.set(key,{key,kind:"CARD",status:"FAILED",runId:32,cardId:"card0",variant:"normal",payload:{failure:{message:"Previous provider failure",stop:true}},updatedAt:new Date()});
+  await service.bulk.start();await service.bulk.kick();expect(generate).not.toHaveBeenCalled();expect((await service.bulk.status()).job).toMatchObject({status:"RUNNING",processed:0,failed:0,message:expect.stringContaining("cooldown")});
+  reports.get(key).updatedAt=new Date(Date.now()-16*60_000);await service.bulk.kick();expect(generate).toHaveBeenCalledTimes(1);expect((await service.bulk.status()).job).toMatchObject({status:"COMPLETED",completed:1,failed:0});
+ });
+ it("persists safe provider diagnostics for failed reports and pauses bulk immediately",async()=>{
+  const {service,generate,reports}=fixture([cards[0]]);mockBulkJobs();
+  generate.mockRejectedValueOnce(httpFailure("DeepSeek Search",402));
+  await service.bulk.start();await service.bulk.kick();
+  const status=await service.bulk.status();expect(status.job).toMatchObject({status:"PAUSED",failed:1,processed:1,message:expect.stringContaining("HTTP 402")});
+  const detail=await service.card("card0","normal");expect(detail.report).toMatchObject({status:"FAILED",payload:null,failure:{message:expect.stringContaining("Insufficient DeepSeek account balance"),stop:true}});
+  expect(reports.get("CARD:32:card0:normal").payload.failure.message).toContain("HTTP 402");
  });
  it("stores exact printing reports and reuses shared completed research",async()=>{
   const {service,generate,reports}=fixture();
