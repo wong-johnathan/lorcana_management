@@ -4,6 +4,9 @@ import { inventory as inventoryApi, cards as cardsApi } from "../services/api";
 import type { Card, InventoryEntry, InventoryStats } from "../types";
 import CardDetail from "../components/CardDetail";
 import InventoryTabs from "../components/inventory/InventoryTabs";
+import InventoryActivity from "../components/inventory/InventoryActivity";
+import BulkInventoryPreview from "../components/inventory/BulkInventoryPreview";
+import { inventoryError } from "../components/inventory/InventoryChanges";
 import CollectionStatsPanel from "../components/inventory/CollectionStatsPanel";
 import InventoryCollectionView, {
   type InventoryCollectionCapabilities,
@@ -42,16 +45,19 @@ export default function InventoryPage() {
   const [updatingQuantityKeys, setUpdatingQuantityKeys] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const cardId = searchParams.get("card");
-  const activeTab = parseInventoryTab(searchParams.get("tab"));
+  const activeTab = parseInventoryTab(searchParams.get("tab"), true);
 
   useEffect(() => {
+    let live = true;
+    setDetailCard(null);
     if (cardId) {
-      cardsApi.get(cardId).then(setDetailCard).catch(() => setDetailCard(null));
-    } else {
-      setDetailCard(null);
+      cardsApi.get(cardId).then((card) => { if (live) setDetailCard(card); })
+        .catch((err) => { if (live) setError(inventoryError(err, "Failed to load card")); });
     }
+    return () => { live = false; };
   }, [cardId]);
 
   const entryByCardId = useMemo(() => {
@@ -75,7 +81,7 @@ export default function InventoryPage() {
     try {
       setStats(await inventoryApi.stats());
     } catch (err) {
-      console.error("Failed to refresh inventory stats:", err);
+      setError(inventoryError(err, "Failed to refresh inventory stats"));
     }
   }, []);
 
@@ -90,7 +96,7 @@ export default function InventoryPage() {
     setExpandedId((currentExpandedId) => (currentExpandedId === id ? null : currentExpandedId));
   }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (reportFailure = false) => {
     setLoading(true);
     try {
       const params: Record<string, string> = { ...filters };
@@ -101,7 +107,8 @@ export default function InventoryPage() {
       setEntries(entriesData);
       setStats(statsData);
     } catch (err) {
-      console.error("Failed to load inventory:", err);
+      setError(inventoryError(err, "Failed to load inventory"));
+      if (reportFailure) throw err;
     } finally {
       setLoading(false);
     }
@@ -115,12 +122,13 @@ export default function InventoryPage() {
     id: string,
     data: { quantity?: number; foilQuantity?: number; holofoilQuantity?: number }
   ) => {
+    setError(null);
     try {
       const updatedEntry = await inventoryApi.update(id, data);
       replaceEntry(updatedEntry);
       void refreshStats();
     } catch (err) {
-      console.error("Failed to update:", err);
+      setError(inventoryError(err, "Failed to update inventory"));
     }
   };
 
@@ -133,6 +141,7 @@ export default function InventoryPage() {
     const entry = entryByCardId.get(card.id);
     if (!entry) return;
 
+    setError(null);
     const keys = ["normal", "foil", "holofoil"].map((v) => `${card.id}:${v}`);
     setUpdatingQuantityKeys((prev) => new Set([...prev, ...keys]));
 
@@ -156,7 +165,7 @@ export default function InventoryPage() {
       }
       void refreshStats();
     } catch (err) {
-      console.error("Failed to update grid quantity:", err);
+      setError(inventoryError(err, "Failed to update inventory"));
     } finally {
       setUpdatingQuantityKeys((prev) => {
         const updated = new Set(prev);
@@ -167,12 +176,13 @@ export default function InventoryPage() {
   };
 
   const handleRemove = async (id: string) => {
+    setError(null);
     try {
       await inventoryApi.remove(id);
       removeEntryFromState(id);
       void refreshStats();
     } catch (err) {
-      console.error("Failed to remove:", err);
+      setError(inventoryError(err, "Failed to remove card"));
     }
   };
 
@@ -191,29 +201,6 @@ export default function InventoryPage() {
       .catch((err) => console.error("Export failed:", err));
   };
 
-  const handleWipe = async () => {
-    try {
-      await inventoryApi.wipe();
-      setWipeConfirmOpen(false);
-      setEntries([]);
-      setExpandedId(null);
-      setStats((currentStats) =>
-        currentStats
-          ? {
-              ...currentStats,
-              totalUnique: 0,
-              totalCards: 0,
-              totalValue: 0,
-              missingPriceCount: 0,
-              setBreakdown: currentStats.setBreakdown.map((set) => ({ ...set, owned: 0 })),
-            }
-          : currentStats
-      );
-      void refreshStats();
-    } catch (err) {
-      console.error("Failed to wipe inventory:", err);
-    }
-  };
 
   const handleSelectCard = (card: Card) => {
     const params = new URLSearchParams(searchParams);
@@ -236,9 +223,14 @@ export default function InventoryPage() {
 
   return (
     <div>
-      <InventoryTabs activeTab={activeTab} onTabChange={handleTabChange} />
+      <InventoryTabs activeTab={activeTab} onTabChange={handleTabChange} showActivity />
+      {error && <div role="alert" className="m-3 rounded border border-red-900 bg-red-950/40 p-3 text-red-300">{error}<button type="button" className="ml-3 underline" onClick={() => setError(null)}>Dismiss</button></div>}
 
-      {activeTab === "stats" ? (
+      {activeTab === "activity" ? (
+        <InventoryActivity onChanged={() => load(true)} onCard={(id) => {
+          const params = new URLSearchParams(searchParams); params.set("card", id); setSearchParams(params);
+        }} />
+      ) : activeTab === "stats" ? (
         stats ? (
           <CollectionStatsPanel stats={stats} />
         ) : (
@@ -268,7 +260,7 @@ export default function InventoryPage() {
         />
       )}
 
-      {activeTab === "collection" && detailCard && (
+      {(activeTab === "collection" || activeTab === "activity") && detailCard && (
         <CardDetail
           card={detailCard}
           onClose={handleCloseDetail}
@@ -276,30 +268,7 @@ export default function InventoryPage() {
         />
       )}
 
-      {wipeConfirmOpen && (
-        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
-          <div className="bg-gray-900 border border-gray-700 rounded-xl p-6 max-w-sm w-full">
-            <h3 className="text-lg font-semibold text-red-400 mb-2">Wipe entire collection?</h3>
-            <p className="text-gray-400 text-sm mb-6">
-              This will permanently delete all {entries.length} cards from your inventory. This cannot be undone.
-            </p>
-            <div className="flex gap-3 justify-end">
-              <button
-                onClick={() => setWipeConfirmOpen(false)}
-                className="px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded-md text-sm transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleWipe}
-                className="px-4 py-2 bg-red-700 hover:bg-red-600 rounded-md text-sm font-medium transition-colors"
-              >
-                Wipe everything
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {wipeConfirmOpen && <BulkInventoryPreview action="WIPE" onClose={() => setWipeConfirmOpen(false)} onCommitted={async () => { setExpandedId(null); await load(true); }} />}
     </div>
   );
 }

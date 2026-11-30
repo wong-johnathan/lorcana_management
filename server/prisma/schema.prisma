@@ -71,6 +71,9 @@ model User {
   createdAt       DateTime  @default(now())
   isOperator      Boolean   @default(false)
   disabledAt      DateTime?
+  inventoryRevision Int @default(0)
+  inventoryOperations InventoryOperation[]
+  inventoryPreviews InventoryPreview[]
 
   inventoryEntries       InventoryEntry[]
   profile                UserProfile?
@@ -158,6 +161,72 @@ model InventoryEntry {
 
   @@unique([userId, cardId])
   @@index([userId])
+}
+
+model InventoryOperation {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type String
+  source String
+  actorLabel String
+  revision Int
+  transactionId String?
+  undoOfId String? @unique
+  undoOf InventoryOperation? @relation("InventoryUndo", fields: [undoOfId], references: [id], onDelete: Restrict)
+  inverse InventoryOperation? @relation("InventoryUndo")
+  createdAt DateTime @default(now())
+  changedCards Int
+  beforeTotals Json
+  afterTotals Json
+  items InventoryOperationItem[]
+  previews InventoryPreview[]
+
+  @@unique([userId, revision])
+  @@unique([userId, transactionId, type])
+  @@index([userId, createdAt, id])
+  @@index([userId, type, source, createdAt])
+}
+
+// Independent of InventoryEntry and Card lifecycle: immutable display snapshot.
+model InventoryOperationItem {
+  id String @id @default(cuid())
+  operationId String
+  operation InventoryOperation @relation(fields: [operationId], references: [id], onDelete: Cascade)
+  cardId String
+  card Json
+  cardName String
+  cardSubtitle String
+  cardNumber String
+  beforeQuantity Int
+  beforeFoilQuantity Int
+  beforeHolofoilQuantity Int
+  afterQuantity Int
+  afterFoilQuantity Int
+  afterHolofoilQuantity Int
+
+  @@unique([operationId, cardId])
+  @@index([operationId, id])
+  @@index([cardId])
+}
+
+model InventoryPreview {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  action String
+  inventoryRevision Int
+  fingerprint String
+  // Server-owned immutable target, not request-supplied quantities.
+  payload Json
+  blockedReason String?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  committedAt DateTime?
+  committedOperationId String?
+  operation InventoryOperation? @relation(fields: [committedOperationId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
 }
 
 model CardAnalysis {

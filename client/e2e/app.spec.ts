@@ -239,6 +239,41 @@ test.beforeEach(async ({ page }) => {
   await mockApi(page);
 });
 
+test("private activity stays responsive with a long username and remains absent from public collections", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const username = "history_browser_mobile_long_username";
+  await page.addInitScript(({ username }) => {
+    const token = `header.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }))}.signature`;
+    localStorage.setItem("token", token);
+    localStorage.setItem("user", JSON.stringify({ id: "user_1", username }));
+  }, { username });
+  const zero = { quantity: 0, foilQuantity: 0, holofoilQuantity: 0 };
+  const one = { quantity: 1, foilQuantity: 0, holofoilQuantity: 0 };
+  const operation = { id: "sale_history_1", type: "SALE", source: "MARKETPLACE", actorLabel: "Buyer confirmation", createdAt: new Date().toISOString(), transactionId: "trade_1", undoOfId: null, revision: 1, changedCards: 1, beforeTotals: one, afterTotals: zero, deltaTotals: { ...zero, quantity: -1 }, undoable: false, undoBlockedReason: "Completed trades cannot be undone." };
+  await page.route("**/api/inventory/activity**", async route => {
+    const detail = new URL(route.request().url()).pathname.endsWith("/sale_history_1");
+    await route.fulfill({ json: detail
+      ? { operation, items: [{ id: "change_1", cardId: card.id, card, before: one, after: zero, delta: { ...zero, quantity: -1 } }], pagination: { page: 1, limit: 50, total: 1, totalPages: 1 } }
+      : { operations: [operation], pagination: { page: 1, limit: 20, total: 1, totalPages: 1 }, currentRevision: 1, recordingStartedAt: operation.createdAt } });
+  });
+  await page.route("**/api/cards/card_1", route => route.fulfill({ json: card }));
+  await page.goto("/inventory?tab=activity");
+  await expect(page.getByRole("heading", { name: "Activity", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+  await expect(page.getByText("Completed trades cannot be undone.")).toBeVisible();
+  await page.getByRole("button", { name: "Show card changes" }).click();
+  await page.getByRole("button", { name: /Mickey Mouse — Brave Little Tailor/ }).click();
+  await expect(page.getByRole("heading", { name: "Price history", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "×", exact: true }).click();
+  await expect(page).toHaveURL(/tab=activity/);
+  const width = await page.evaluate(() => ({ content: document.documentElement.scrollWidth, viewport: innerWidth }));
+  expect(width.content).toBeLessThanOrEqual(width.viewport);
+  await page.goto("/collection/user_1?tab=activity");
+  await expect(page.getByRole("tab", { name: "Collection", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Activity", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /wipe/i })).toHaveCount(0);
+});
+
 test("anonymous user views phase-one price movers", async ({ page }) => {
   await page.goto("/market-movers");
   await expect(page.getByRole("heading", { name: "Price Movers" })).toBeVisible();

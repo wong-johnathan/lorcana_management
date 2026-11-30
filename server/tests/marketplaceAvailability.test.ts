@@ -145,10 +145,13 @@ describe("marketplaceAvailability — lockInventoryEntry (design §6.1)", () => 
     const rows = await lockInventoryEntry(tx, "seller1", "card1");
 
     expect(rows).toEqual([{ id: "entry1" }]);
-    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2);
 
-    // Tagged-template call: (strings, userId, cardId).
-    const [strings, userId, cardId] = prismaMock.$queryRaw.mock.calls[0];
+    const [ownerSql, ownerId] = prismaMock.$queryRaw.mock.calls[0];
+    expect(ownerSql.join("?")).toContain("pg_advisory_xact_lock");
+    expect(ownerId).toBe("seller1");
+    // Owner lock precedes the existing row lock, including absent entries.
+    const [strings, userId, cardId] = prismaMock.$queryRaw.mock.calls[1];
     const sql = strings.join("?");
     expect(sql).toContain("FOR UPDATE");
     expect(sql).toContain('"InventoryEntry"');
@@ -184,7 +187,7 @@ describe("marketplaceAvailability — createListingLocked (design §4.4, REQ-BUL
     const result = await createListingLocked(tx, input);
 
     expect(result).toEqual({ kind: "created", listing: { id: "new1", quantity: 2 } });
-    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2);
     // No skip predicate when the flag is absent/false (single flow unchanged).
     expect(prismaMock.marketplaceListing.findMany).toHaveBeenCalledTimes(1);
     expect(prismaMock.marketplaceListing.create).toHaveBeenCalledWith({

@@ -1195,6 +1195,14 @@ describe("cards routes", () => {
 });
 
 describe("inventory routes", () => {
+  beforeEach(() => {
+    prismaMock.marketplaceListing.findMany.mockResolvedValue([]);
+    prismaMock.marketplaceTransaction.findMany.mockResolvedValue([]);
+    prismaMock.user.findUnique.mockResolvedValue({ inventoryRevision: 0 });
+    prismaMock.user.update.mockResolvedValue({ inventoryRevision: 1 });
+    prismaMock.inventoryOperationItem.findMany.mockResolvedValue([]);
+    prismaMock.inventoryOperation.create.mockImplementation(async ({ data }: any) => ({ ...data, id: "operation", createdAt: new Date(), items: undefined }));
+  });
   it("requires auth for inventory routes", async () => {
     await request(app).get("/api/inventory").expect(401, { error: "Authentication required" });
   });
@@ -1244,6 +1252,7 @@ describe("inventory routes", () => {
     await auth(request(app).patch("/api/inventory/entry_1").send({ quantity: "1" })).expect(400, { error: "Quantities must be non-negative integers" });
     prismaMock.inventoryEntry.findFirst.mockResolvedValueOnce(null);
     await auth(request(app).patch("/api/inventory/missing").send({ quantity: 1 })).expect(404, { error: "Inventory entry not found" });
+    prismaMock.card.findUnique.mockResolvedValueOnce(card({ foilTypes: ["None"] })).mockResolvedValue(card());
     prismaMock.inventoryEntry.findFirst.mockResolvedValueOnce(entry({ card: card({ foilTypes: ["None"] }) }));
     await auth(request(app).patch("/api/inventory/entry_1").send({ foilQuantity: 1 })).expect(400, { error: "Foil is not available for this card" });
     prismaMock.inventoryEntry.findFirst.mockResolvedValueOnce(entry());
@@ -1267,7 +1276,8 @@ describe("inventory routes", () => {
     expect(stats.body).toEqual({ totalUnique: 2, totalCards: 5, totalValue: 9, missingPriceCount: 2, setBreakdown: [{ setName: "Set A", owned: 1, total: 10 }, { setName: "Set B", owned: 1, total: 20 }] });
 
     prismaMock.inventoryEntry.deleteMany.mockResolvedValueOnce({ count: 2 });
-    await auth(request(app).delete("/api/inventory")).expect(200, { deleted: 2 });
+    await auth(request(app).delete("/api/inventory")).expect(409, { error: "Preview required. Refresh and review the bulk action before confirming.", code: "PREVIEW_REQUIRED" });
+    expect(prismaMock.inventoryEntry.deleteMany).not.toHaveBeenCalled();
 
     prismaMock.inventoryEntry.findMany.mockResolvedValueOnce([entry()]);
     await auth(request(app).get("/api/inventory/export/csv")).expect(200).expect("Content-Type", /text\/csv/).expect((res) => {
@@ -1297,36 +1307,33 @@ describe("inventory routes", () => {
       .expect(400, { error: "Keep quantities must be non-negative integers" });
   });
 
-  it("bulk-trims inventory down to the keep policy, honouring per-card overrides", async () => {
-    prismaMock.userInventoryPolicy.upsert.mockResolvedValueOnce({
-      id: "policy_1", userId: "user_1", keepNormalQuantity: 4, keepFoilQuantity: 1, keepHolofoilQuantity: 1,
-    });
-    prismaMock.cardRetentionOverride.findMany.mockResolvedValueOnce([
-      { cardId: "card_2", keepNormalQuantity: 0, keepFoilQuantity: null, keepHolofoilQuantity: null },
+  it("bulk-trims only through a persisted preview, honouring per-card overrides", async () => {
+    prismaMock.userInventoryPolicy.findUnique.mockResolvedValue({ keepNormalQuantity: 4, keepFoilQuantity: 1, keepHolofoilQuantity: 1 });
+    prismaMock.cardRetentionOverride.findMany.mockResolvedValue([{ cardId: "card_2", keepNormalQuantity: 0, keepFoilQuantity: null, keepHolofoilQuantity: null }]);
+    prismaMock.inventoryEntry.findMany.mockResolvedValue([
+      entry({ cardId: "card_1", quantity: 6, foilQuantity: 3, holofoilQuantity: 0 }),
+      entry({ id: "entry_2", cardId: "card_2", card: card({ id: "card_2" }), quantity: 5, foilQuantity: 0, holofoilQuantity: 0 }),
+      entry({ id: "entry_3", cardId: "card_3", card: card({ id: "card_3" }), quantity: 4, foilQuantity: 1, holofoilQuantity: 1 }),
     ]);
-    prismaMock.inventoryEntry.findMany.mockResolvedValueOnce([
-      entry({ id: "entry_1", cardId: "card_1", quantity: 6, foilQuantity: 3, holofoilQuantity: 0 }),
-      entry({ id: "entry_2", cardId: "card_2", quantity: 5, foilQuantity: 0, holofoilQuantity: 0 }),
-      entry({ id: "entry_3", cardId: "card_3", quantity: 4, foilQuantity: 1, holofoilQuantity: 1 }),
-    ]);
-    prismaMock.inventoryEntry.update.mockResolvedValue({});
-    prismaMock.inventoryEntry.delete.mockResolvedValue({});
-
-    const res = await auth(request(app).post("/api/inventory/remove-extras")).expect(200);
-
-    expect(res.body).toEqual({
-      updatedEntries: 1,
-      deletedEntries: 1,
-      removedCopies: { quantity: 7, foilQuantity: 2, holofoilQuantity: 0 },
-    });
-    expect(prismaMock.inventoryEntry.delete).toHaveBeenCalledWith({ where: { id: "entry_2" } });
+    prismaMock.card.findUnique.mockImplementation(async ({ where }: any) => card({ id: where.id }));
+    prismaMock.inventoryPreview.create.mockImplementation(async ({ data }: any) => ({ ...data, id: "preview" }));
+    const res = await auth(request(app).post("/api/inventory/previews").send({ action: "TRIM" })).expect(200);
+    expect(res.body).toMatchObject({ changedCards: 2, removedCounts: { quantity: 7, foilQuantity: 2, holofoilQuantity: 0 }, canExecute: true });
+    expect(prismaMock.inventoryEntry.upsert).not.toHaveBeenCalled();
+    const data = prismaMock.inventoryPreview.create.mock.calls[0][0].data;
+    prismaMock.inventoryPreview.findFirst.mockResolvedValue({ ...data, id: "preview", operation: null });
+    const committed = await auth(request(app).post("/api/inventory/previews/preview/commit").send({})).expect(200);
+    expect(committed.body).toMatchObject({ changedCards: 2, removedCounts: { quantity: 7, foilQuantity: 2, holofoilQuantity: 0 }, operation: { type: "TRIM", changedCards: 2 } });
+    expect(prismaMock.inventoryEntry.deleteMany).toHaveBeenCalledWith({ where: { userId: "user_1", cardId: "card_2" } });
+    expect(prismaMock.inventoryEntry.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: { quantity: 4, foilQuantity: 1, holofoilQuantity: 0 } }));
   });
 
-  it("reports bulk-trim persistence failures", async () => {
-    prismaMock.userInventoryPolicy.upsert.mockRejectedValueOnce(new Error("db"));
-
-    await auth(request(app).post("/api/inventory/remove-extras"))
-      .expect(500, { error: "Internal server error" });
+  it("fails legacy bulk trim closed and reports new preview persistence failures", async () => {
+    await auth(request(app).post("/api/inventory/remove-extras")).expect(409, { error: "Preview required. Refresh and review the bulk action before confirming.", code: "PREVIEW_REQUIRED" });
+    expect(prismaMock.userInventoryPolicy.upsert).not.toHaveBeenCalled();
+    prismaMock.inventoryEntry.findMany.mockRejectedValueOnce(new Error("db"));
+    await auth(request(app).post("/api/inventory/previews").send({ action: "TRIM" })).expect(500, { error: "Internal server error" });
+    expect(prismaMock.inventoryEntry.findMany).toHaveBeenCalled();
   });
 
   it("manages per-card retention overrides scoped to the owner", async () => {
@@ -1400,18 +1407,20 @@ describe("inventory routes", () => {
   });
 
   it("returns 500 for inventory route persistence failures", async () => {
+    prismaMock.card.findUnique.mockResolvedValue(card());
     prismaMock.inventoryEntry.findMany.mockRejectedValueOnce(new Error("db"));
     await auth(request(app).get("/api/inventory")).expect(500, { error: "Internal server error" });
     prismaMock.inventoryEntry.findMany.mockRejectedValueOnce(new Error("db"));
     await auth(request(app).get("/api/inventory/stats")).expect(500, { error: "Internal server error" });
-    prismaMock.inventoryEntry.deleteMany.mockRejectedValueOnce(new Error("db"));
-    await auth(request(app).delete("/api/inventory")).expect(500, { error: "Internal server error" });
+    await auth(request(app).delete("/api/inventory")).expect(409, { error: "Preview required. Refresh and review the bulk action before confirming.", code: "PREVIEW_REQUIRED" });
+    expect(prismaMock.inventoryEntry.deleteMany).not.toHaveBeenCalled();
     prismaMock.card.findUnique.mockResolvedValueOnce(card());
     prismaMock.inventoryEntry.upsert.mockRejectedValueOnce(new Error("db"));
     await auth(request(app).post("/api/inventory").send({ cardId: "card_1" })).expect(500, { error: "Internal server error" });
     prismaMock.inventoryEntry.findFirst.mockResolvedValueOnce(entry());
     prismaMock.inventoryEntry.update.mockRejectedValueOnce(new Error("db"));
-    await auth(request(app).patch("/api/inventory/entry_1").send({ quantity: 1 })).expect(500, { error: "Internal server error" });
+    await auth(request(app).patch("/api/inventory/entry_1").send({ quantity: 2 })).expect(500, { error: "Internal server error" });
+    expect(prismaMock.inventoryEntry.update).toHaveBeenCalled();
     prismaMock.inventoryEntry.findFirst.mockResolvedValueOnce(entry());
     prismaMock.inventoryEntry.delete.mockRejectedValueOnce(new Error("db"));
     await auth(request(app).delete("/api/inventory/entry_1")).expect(500, { error: "Internal server error" });

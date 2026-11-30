@@ -7,6 +7,7 @@ import type { Card, InventoryEntry, MasterSetPriceField, SyncStatus } from "../t
 import FilterBar from "../components/FilterBar";
 import CardGrid from "../components/CardGrid";
 import CardDetail from "../components/CardDetail";
+import { inventoryError } from "../components/inventory/InventoryChanges";
 import { type InventoryCounts, type InventoryVariant } from "../utils/cardVariants";
 
 function filtersFromParams(params: URLSearchParams): Record<string, string> {
@@ -57,6 +58,7 @@ export default function DatabasePage() {
   >(new Map());
   const [updatingQuantityKeys, setUpdatingQuantityKeys] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  const [inventoryEditError, setInventoryEditError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [cardSyncStatus, setCardSyncStatus] = useState<SyncStatus | null>(null);
   const [priceSyncStatus, setPriceSyncStatus] = useState<SyncStatus | null>(null);
@@ -336,7 +338,7 @@ export default function DatabasePage() {
         return next;
       });
     } catch (err) {
-      console.error("Failed to add:", err);
+      setInventoryEditError(inventoryError(err, "Failed to add card to inventory"));
     }
   };
 
@@ -425,7 +427,7 @@ export default function DatabasePage() {
       });
       upsertInventoryMapEntry(entry);
     } catch (err) {
-      console.error("Failed to update inventory quantity:", err);
+      setInventoryEditError(inventoryError(err, "Failed to update inventory quantity"));
     } finally {
       setCardQuantityUpdating(card.id, false);
     }
@@ -453,6 +455,7 @@ export default function DatabasePage() {
 
   return (
     <div>
+      {inventoryEditError && <div role="alert" className="fixed bottom-4 inset-x-4 z-[60] mx-auto max-w-3xl rounded border border-red-900 bg-gray-900 p-3 text-red-300">{inventoryEditError}<button type="button" className="ml-3 underline" onClick={() => setInventoryEditError(null)}>Dismiss</button></div>}
       <div className="p-3">
         <div className="flex items-center justify-between mb-2">
           <h2 className="text-lg font-semibold">Card Database</h2>

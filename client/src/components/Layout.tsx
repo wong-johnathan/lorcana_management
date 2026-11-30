@@ -154,13 +154,13 @@ export default function Layout() {
 
         {/* Mobile: just show user/logout */}
         {user && (
-          <div className="flex md:hidden items-center gap-3">
-            <Link to="/profile" className="text-sm text-gray-400 hover:text-amber-300 transition-colors">
+          <div className="flex min-w-0 md:hidden items-center gap-3">
+            <Link to="/profile" title={user.username} className="truncate text-sm text-gray-400 hover:text-amber-300 transition-colors">
               {user.username}
             </Link>
             <button
               onClick={logout}
-              className="text-sm text-gray-400 hover:text-white transition-colors"
+              className="shrink-0 text-sm text-gray-400 hover:text-white transition-colors"
             >
               Logout
             </button>

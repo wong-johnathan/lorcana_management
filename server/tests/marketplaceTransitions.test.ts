@@ -45,6 +45,9 @@ function activeListing(overrides: Record<string, unknown> = {}) {
 describe("marketplaceTransitions — markSold", () => {
   beforeEach(() => {
     resetPrismaMock();
+    prismaMock.card.findUnique.mockResolvedValue({ id: "card1", name: "Card", subtitle: "", setName: "Set", cardNumber: "1", imageUrl: "", foilTypes: ["None", "Silver", "Lava"] });
+    prismaMock.inventoryEntry.findFirst.mockResolvedValue({ quantity: 10, foilQuantity: 10, holofoilQuantity: 10 });
+    prismaMock.user.update.mockResolvedValue({ inventoryRevision: 1 });
     prismaMock.$queryRaw.mockResolvedValue([{ id: "entry1" }]);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
   });
@@ -271,6 +274,9 @@ describe("marketplaceTransitions — markSold", () => {
 describe("marketplaceTransitions — adjustQuantity (AC-14.5)", () => {
   beforeEach(() => {
     resetPrismaMock();
+    prismaMock.card.findUnique.mockResolvedValue({ id: "card1", name: "Card", subtitle: "", setName: "Set", cardNumber: "1", imageUrl: "", foilTypes: ["None", "Silver", "Lava"] });
+    prismaMock.inventoryEntry.findFirst.mockResolvedValue({ quantity: 10, foilQuantity: 10, holofoilQuantity: 10 });
+    prismaMock.user.update.mockResolvedValue({ inventoryRevision: 1 });
     prismaMock.$queryRaw.mockResolvedValue([{ id: "entry1" }]);
   });
 
@@ -357,6 +363,9 @@ describe("marketplaceTransitions — adjustQuantity (AC-14.5)", () => {
 describe("marketplaceTransitions — confirmTransfer (REQ-16/17, CAS)", () => {
   beforeEach(() => {
     resetPrismaMock();
+    prismaMock.card.findUnique.mockResolvedValue({ id: "card1", name: "Card", subtitle: "", setName: "Set", cardNumber: "1", imageUrl: "", foilTypes: ["None", "Silver", "Lava"] });
+    prismaMock.inventoryEntry.findFirst.mockResolvedValue({ quantity: 10, foilQuantity: 10, holofoilQuantity: 10 });
+    prismaMock.user.update.mockResolvedValue({ inventoryRevision: 1 });
     prismaMock.$queryRaw.mockResolvedValue([{ id: "entry1" }]);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
   });
@@ -459,6 +468,9 @@ describe("marketplaceTransitions — confirmTransfer (REQ-16/17, CAS)", () => {
 describe("marketplaceTransitions — cancelTransaction (REQ-18)", () => {
   beforeEach(() => {
     resetPrismaMock();
+    prismaMock.card.findUnique.mockResolvedValue({ id: "card1", name: "Card", subtitle: "", setName: "Set", cardNumber: "1", imageUrl: "", foilTypes: ["None", "Silver", "Lava"] });
+    prismaMock.inventoryEntry.findFirst.mockResolvedValue({ quantity: 10, foilQuantity: 10, holofoilQuantity: 10 });
+    prismaMock.user.update.mockResolvedValue({ inventoryRevision: 1 });
     prismaMock.$queryRaw.mockResolvedValue([{ id: "entry1" }]);
   });
 
@@ -508,6 +520,9 @@ describe("marketplaceTransitions — cancelTransaction (REQ-18)", () => {
 describe("marketplaceTransitions — autoTransferDue (REQ-17)", () => {
   beforeEach(() => {
     resetPrismaMock();
+    prismaMock.card.findUnique.mockResolvedValue({ id: "card1", name: "Card", subtitle: "", setName: "Set", cardNumber: "1", imageUrl: "", foilTypes: ["None", "Silver", "Lava"] });
+    prismaMock.inventoryEntry.findFirst.mockResolvedValue({ quantity: 10, foilQuantity: 10, holofoilQuantity: 10 });
+    prismaMock.user.update.mockResolvedValue({ inventoryRevision: 1 });
     prismaMock.$queryRaw.mockResolvedValue([{ id: "entry1" }]);
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -573,6 +588,9 @@ describe("marketplaceTransitions — autoTransferDue (REQ-17)", () => {
 describe("marketplaceTransitions — disableUser (REQ-24)", () => {
   beforeEach(() => {
     resetPrismaMock();
+    prismaMock.card.findUnique.mockResolvedValue({ id: "card1", name: "Card", subtitle: "", setName: "Set", cardNumber: "1", imageUrl: "", foilTypes: ["None", "Silver", "Lava"] });
+    prismaMock.inventoryEntry.findFirst.mockResolvedValue({ quantity: 10, foilQuantity: 10, holofoilQuantity: 10 });
+    prismaMock.user.update.mockResolvedValue({ inventoryRevision: 1 });
     prismaMock.$queryRaw.mockResolvedValue([{ id: "entry1" }]);
   });
 
@@ -623,6 +641,9 @@ describe("marketplaceTransitions — MarketplaceError", () => {
 describe("marketplaceTransitions — remaining guard branches", () => {
   beforeEach(() => {
     resetPrismaMock();
+    prismaMock.card.findUnique.mockResolvedValue({ id: "card1", name: "Card", subtitle: "", setName: "Set", cardNumber: "1", imageUrl: "", foilTypes: ["None", "Silver", "Lava"] });
+    prismaMock.inventoryEntry.findFirst.mockResolvedValue({ quantity: 10, foilQuantity: 10, holofoilQuantity: 10 });
+    prismaMock.user.update.mockResolvedValue({ inventoryRevision: 1 });
     prismaMock.$queryRaw.mockResolvedValue([{ id: "entry1" }]);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(console, "log").mockImplementation(() => undefined);

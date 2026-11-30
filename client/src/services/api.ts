@@ -22,7 +22,7 @@ import type {
   InventoryPolicy,
   CardRetentionOverride,
   CardRetentionOverrideListItem,
-  InventoryRemoveExtrasSummary,
+
   MarketplaceListingsResponse,
   MarketplaceListingDetail,
   MarketplaceSellerProfile,
@@ -48,7 +48,18 @@ import type {
 } from "../types";
 import type { BulkCreateOutcome, BulkSkippedListingResponse } from "../utils/bulkListing";
 
+import type {
+  InventoryActivityFilters, InventoryActivityResponse, InventoryActivityDetail,
+  InventoryOperation, InventoryBulkAction, InventoryPreview, InventoryPreviewCommit,
+} from "../types/inventoryHistory";
+
 const API_BASE = "/api";
+
+function inventoryQuery(params: object): string {
+  return new URLSearchParams(Object.entries(params)
+    .filter(([, value]) => value !== undefined && value !== "")
+    .map(([key, value]) => [key, String(value)])).toString();
+}
 
 function getToken(): string | null {
   return localStorage.getItem("token");
@@ -135,6 +146,18 @@ export const cards = {
 };
 
 export const inventory = {
+  activity: (filters: InventoryActivityFilters = {}) =>
+    request<InventoryActivityResponse>(`/inventory/activity?${inventoryQuery(filters)}`),
+  activityDetail: (id: string, page = 1, limit = 50) =>
+    request<InventoryActivityDetail>(`/inventory/activity/${encodeURIComponent(id)}?${inventoryQuery({ page, limit })}`),
+  undo: (id: string) => request<{ operation: InventoryOperation; replayed: boolean }>(
+    `/inventory/activity/${encodeURIComponent(id)}/undo`, { method: "POST", body: "{}" }),
+  createPreview: (action: InventoryBulkAction) => request<InventoryPreview>(
+    "/inventory/previews", { method: "POST", body: JSON.stringify({ action }) }),
+  preview: (id: string, page = 1, limit = 50) => request<InventoryPreview>(
+    `/inventory/previews/${encodeURIComponent(id)}?${inventoryQuery({ page, limit })}`),
+  commitPreview: (id: string) => request<InventoryPreviewCommit>(
+    `/inventory/previews/${encodeURIComponent(id)}/commit`, { method: "POST", body: "{}" }),
   list: (params?: Record<string, string>) => {
     const query = params ? "?" + new URLSearchParams(params).toString() : "";
     return request<InventoryEntry[]>(`/inventory${query}`);
@@ -151,8 +174,7 @@ export const inventory = {
     }),
   remove: (id: string) =>
     request<void>(`/inventory/${id}`, { method: "DELETE" }),
-  wipe: () =>
-    request<{ deleted: number }>("/inventory", { method: "DELETE" }),
+
   stats: () => request<InventoryStats>("/inventory/stats"),
   getPolicy: () => request<InventoryPolicy>("/inventory/policy"),
   updatePolicy: (data: Partial<InventoryPolicy>) =>
@@ -160,7 +182,7 @@ export const inventory = {
       method: "PATCH",
       body: JSON.stringify(data),
     }),
-  removeExtras: () => request<InventoryRemoveExtrasSummary>("/inventory/remove-extras", { method: "POST" }),
+
   listRetentionOverrides: () => request<{ overrides: CardRetentionOverrideListItem[] }>("/inventory/retention"),
   getRetentionOverride: (cardId: string) => request<{ override: CardRetentionOverride | null }>(`/inventory/retention/${cardId}`),
   updateRetentionOverride: (cardId: string, data: Partial<CardRetentionOverride>) =>

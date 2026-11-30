@@ -15,6 +15,7 @@
  *   available(v)      = owned − reserved − listedElsewhere
  */
 
+import { lockInventoryUsers } from "./inventoryLocks.js";
 import type { Prisma } from "@prisma/client";
 import { variantColumn } from "./marketplace.js";
 
@@ -108,6 +109,7 @@ export async function lockInventoryEntry(
   userId: string,
   cardId: string
 ): Promise<{ id: string }[]> {
+  await lockInventoryUsers(tx, [userId]);
   return tx.$queryRaw<{ id: string }[]>`SELECT id FROM "InventoryEntry" WHERE "userId" = ${userId} AND "cardId" = ${cardId} FOR UPDATE`;
 }
 
