@@ -523,6 +523,9 @@ export const collector = {
 
 export const intelligence = {
   overview: () => request<import("../types/intelligence").Overview>("/intelligence/overview"),
+  bulkStatus: () => request<import("../types/intelligence").BulkResearchStatus>("/intelligence/bulk"),
+  bulkStart: () => request<import("../types/intelligence").BulkResearchStatus>("/intelligence/bulk/start",{method:"POST",body:"{}"}),
+  bulkControl: (action:import("../types/intelligence").BulkAction,generation:string) => request<import("../types/intelligence").BulkResearchStatus>(`/intelligence/bulk/${action}`,{method:"POST",body:JSON.stringify({generation})}),
   opportunities: (filters: Record<string,string|number>) => request<import("../types/intelligence").OpportunityPage>(`/intelligence/opportunities?${inventoryQuery(filters)}`),
   search: (search:string) => request<import("../types/intelligence").IntelCard[]>(`/intelligence/cards?${inventoryQuery({search})}`),
   card: (id:string,variant:string) => request<import("../types/intelligence").CardResearch>(`/intelligence/cards/${encodeURIComponent(id)}?${inventoryQuery({variant})}`),

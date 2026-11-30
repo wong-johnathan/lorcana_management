@@ -1,6 +1,9 @@
 import { PrismaClient, type Prisma, type MarketIntelligenceReport } from "@prisma/client";
 import { availableInventoryVariants, type InventoryVariant } from "./inventoryVariants.js";
 import { DEFAULT_INVENTORY_POLICY, resolveKeepCounts, type InventoryCounts } from "./inventoryPolicy.js";
+import { createBulkResearch, type BulkOutcome } from "./intelligenceBulk.js";
+import { IntelligenceError } from "./intelligenceErrors.js";
+export { IntelligenceError } from "./intelligenceErrors.js";
 import { aiConfigured, generateResearch, type ResearchPayload, type ResearchRequest } from "./intelligenceAI.js";
 import {
   buildMarket, cardSummary, DAY_MS, INTELLIGENCE_RARITIES, intelligenceVariants, printKey, quantityFields, technicalFor,
@@ -12,9 +15,6 @@ export const cardSelect = {
   setCode:true,setNumber:true,rarity:true,foilTypes:true,imageUrl:true,color:true,cardType:true,inkCost:true,abilities:true,
 } satisfies Prisma.CardSelect;
 
-export class IntelligenceError extends Error {
-  constructor(public readonly status:number, message:string){super(message);}
-}
 export type ReportView = { status:"NONE"|"PENDING"|"COMPLETED"|"UNAVAILABLE"|"FAILED"|"NOT_CONFIGURED"; updatedAt:string|null; payload:ResearchPayload|null };
 export type Opportunity = {
   card: Printing["card"]; variant: InventoryVariant; technical: Printing["technical"];
@@ -126,23 +126,26 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
   // Broad-market reports from earlier releases must not appear as premium briefings.
   const marketKeyPrefix="MARKET:premium-v1:";
   const getKey=(kind:"MARKET"|"CARD",run:MarketRun|null,cardId?:string,variant?:InventoryVariant)=>`${kind==="MARKET"?marketKeyPrefix:"CARD:"}${run?.id??new Date().toISOString().slice(0,10)}${cardId?":"+cardId+":"+variant:""}`;
+  async function loadMarket(latest:MarketRun|null):Promise<MarketData>{
+    const cards=await db.card.findMany({where:{rarity:{in:[...INTELLIGENCE_RARITIES],mode:"insensitive"}},select:cardSelect});
+    const runs=latest?await db.tcgcsvPriceSnapshotRun.findMany({
+      where:{categoryId:71,status:"COMPLETED",sourceUpdatedAt:{gte:new Date(+latest.sourceUpdatedAt-91*DAY_MS),lte:latest.sourceUpdatedAt}},
+      orderBy:{sourceUpdatedAt:"asc"},select:{id:true,sourceUpdatedAt:true},
+    }):[];
+    const productIds=[...new Set(cards.flatMap(c=>c.tcgPlayerId===null?[]:[c.tcgPlayerId]))];
+    const rows:SnapshotRow[]=[];
+    for(let start=0;productIds.length&&start<runs.length;start+=14){
+      const snapshots=await db.tcgcsvPriceSnapshot.findMany({where:{runId:{in:runs.slice(start,start+14).map(r=>r.id)},productId:{in:productIds}},select:{runId:true,productId:true,variant:true,marketPrice:true}});
+      for(const s of snapshots)rows.push({...s,marketPrice:s.marketPrice===null?null:Number(s.marketPrice)});
+    }
+    return buildMarket(cards,runs,rows);
+  }
   async function market():Promise<MarketData>{
     const latest=await db.tcgcsvPriceSnapshotRun.findFirst({where:{categoryId:71,status:"COMPLETED"},orderBy:{sourceUpdatedAt:"desc"},select:{id:true,sourceUpdatedAt:true}});
     if(cached&&cached.runId===(latest?.id??null)&&cached.expiresAt>Date.now())return cached.data;
     if(loading)return loading;
     loading=(async()=>{
-      const cards=await db.card.findMany({where:{rarity:{in:[...INTELLIGENCE_RARITIES],mode:"insensitive"}},select:cardSelect});
-      const runs=latest?await db.tcgcsvPriceSnapshotRun.findMany({
-        where:{categoryId:71,status:"COMPLETED",sourceUpdatedAt:{gte:new Date(+latest.sourceUpdatedAt-91*DAY_MS),lte:latest.sourceUpdatedAt}},
-        orderBy:{sourceUpdatedAt:"asc"},select:{id:true,sourceUpdatedAt:true},
-      }):[];
-      const productIds=[...new Set(cards.flatMap(c=>c.tcgPlayerId===null?[]:[c.tcgPlayerId]))];
-      const rows:SnapshotRow[]=[];
-      for(let start=0;productIds.length&&start<runs.length;start+=14){
-        const snapshots=await db.tcgcsvPriceSnapshot.findMany({where:{runId:{in:runs.slice(start,start+14).map(r=>r.id)},productId:{in:productIds}},select:{runId:true,productId:true,variant:true,marketPrice:true}});
-        for(const s of snapshots)rows.push({...s,marketPrice:s.marketPrice===null?null:Number(s.marketPrice)});
-      }
-      const data=buildMarket(cards,runs,rows);cached={runId:latest?.id??null,expiresAt:Date.now()+300000,data};return data;
+      const data=await loadMarket(latest);cached={runId:latest?.id??null,expiresAt:Date.now()+300000,data};return data;
     })();
     try{return await loading;}finally{loading=null;}
   }
@@ -196,6 +199,36 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
     })();
     return {status:"PENDING",updatedAt:new Date().toISOString(),payload:null};
   }
+  const bulk=createBulkResearch(db,{
+    configured:dependencies.configured,
+    latest:market,
+    // Freeze the source build for the job, even if the nightly price sync
+    // happens while it runs. Earlier reports remain in the printing archive.
+    pinned:run=>cached?.runId===run.id?Promise.resolve(cached.data):loadMarket(run),
+    async research(m,task):Promise<BulkOutcome>{
+      if(!dependencies.configured())return "disabled";
+      const card=m.cards.find(c=>c.id===task.cardId);
+      if(!card||!availableInventoryVariants(card).has(task.variant))return "unavailable";
+      const key=getKey("CARD",m.run,card.id,task.variant);
+      const existing=await db.marketIntelligenceReport.findUnique({where:{key}});
+      if(existing?.status==="COMPLETED")return "skipped";
+      // A request interrupted by a restart can be retried after the normal
+      // cooldown; never count it as finished just because its lease is stale.
+      if(existing?.status==="PENDING"&&!active.has(key)&&Date.now()-+existing.updatedAt<15*60_000)return "waiting";
+      let report:ReportView;
+      try{report=await start(cardRequest(m,card,task.variant),m.run);}
+      catch(e){if(e instanceof IntelligenceError&&e.status===429)return "waiting";throw e;}
+      if(report.status==="COMPLETED")return "skipped";
+      if(report.status==="PENDING"){
+        const pending=active.get(key);
+        if(pending)await pending;
+        report=await getReport(key);
+      }
+      if(report.status==="NOT_CONFIGURED")return "disabled";
+      if(report.status==="PENDING")return "waiting";
+      return report.status==="COMPLETED"?"completed":report.status==="UNAVAILABLE"?"unavailable":"failed";
+    },
+  });
   async function selectedCard(id:string,variant:InventoryVariant){
     const m=await market(),card=m.cards.find(c=>c.id===id);
     if(!card)throw new IntelligenceError(404,"Card not found in the premium research catalog (Iconic, Enchanted, Special, Promo, Epic)");
@@ -204,7 +237,7 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
     return {m,card,printing};
   }
   return {
-    market,
+    market,bulk,
     async overview(){
       const m=await market(),top=rankOpportunities(await opportunities(m),"all").filter(o=>o.technical.price!>=1).slice(0,6);
       const key=getKey("MARKET",m.run),report=await getReport(key);

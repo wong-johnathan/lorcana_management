@@ -1,6 +1,6 @@
 import { Router, type Response, type NextFunction } from "express";
 import { PrismaClient } from "@prisma/client";
-import { authenticateToken, type AuthRequest } from "../middleware/auth.js";
+import { authenticateToken, authenticateOperator, getOperatorAccess, type AuthRequest } from "../middleware/auth.js";
 import { intelligenceService, IntelligenceError, categories, objectives, type Category, type Objective } from "../services/intelligenceService.js";
 import { intelligenceVariants } from "../services/intelligenceMetrics.js";
 import { parseCount, type InventoryVariant } from "../services/inventoryVariants.js";
@@ -39,7 +39,19 @@ function variant(value:unknown):InventoryVariant{
   if(typeof value!=="string"||!intelligenceVariants.includes(value as InventoryVariant))throw new IntelligenceError(400,"Select a valid printing finish");
   return value as InventoryVariant;
 }
-intelligenceRouter.get("/overview",wrap(()=>intelligenceService.overview()));
+intelligenceRouter.get("/overview",wrap(async req=>{
+  const [overview,isOperator]=await Promise.all([intelligenceService.overview(),getOperatorAccess(req.user!.userId)]);
+  return {...overview,isOperator};
+}));
+intelligenceRouter.get("/bulk",authenticateOperator,wrap(()=>intelligenceService.bulk.status()));
+intelligenceRouter.post("/bulk/start",authenticateOperator,wrap(()=>intelligenceService.bulk.start(),202));
+intelligenceRouter.post("/bulk/:action",authenticateOperator,wrap(req=>{
+  const action=req.params.action;
+  if(action!=="pause"&&action!=="resume"&&action!=="cancel")throw new IntelligenceError(400,"Invalid bulk research action");
+  const generation=str(req.body?.generation,"",100);
+  if(!generation)throw new IntelligenceError(400,"Select the current bulk analysis");
+  return intelligenceService.bulk.control(generation,action);
+}));
 intelligenceRouter.get("/opportunities",wrap(req=>{
   const category=str(req.query.category,"all") as Category;
   if(!categories.includes(category))throw new IntelligenceError(400,"Invalid research category");

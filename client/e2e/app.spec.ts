@@ -460,12 +460,22 @@ test("market intelligence is members-only and all four sections work on mobile",
   const report = {status:"NOT_CONFIGURED",updatedAt:null,payload:null};
   const premiumCard = {...card,rarity:"Enchanted"};
   const opportunity = {card:premiumCard,variant:"normal",technical,fundamentalScore:null,fundamentalCoverage:0,sentimentScore:null,confidence:"Insufficient",referencePrice:25,discount:20,signal:"Momentum watch",category:"momentum",reason:"Observed price movement",researchedAt:null,competitiveScore:null};
-  let requests = 0;
+  let requests = 0, operator = false, bulkRequests = 0;
+  let job: null | {generation:string;status:string;total:number;processed:number;completed:number;skipped:number;failed:number;unavailable:number;sourceUpdatedAt:string;startedAt:string;finishedAt:string|null;message:string|null;current:null|{cardId:string;variant:string;label:string}} = null;
   await page.route("**/api/intelligence/**", async route => {
     requests++;
     expect(route.request().headers()["authorization"]).toBe("Bearer "+validClientToken);
     const path=new URL(route.request().url()).pathname;
-    if(path.endsWith("/overview"))return route.fulfill({json:{asOf:dateNow,priced:1,catalogPrintings:3,regime:"Bullish",windows:changes.map(c=>({...c,to:dateNow,compared:1,rising:1,falling:0,unchanged:0})),index:[{date:"2026-11-01T00:00:00Z",index:100,compared:1},{date:dateNow,index:105,compared:1}],strongestSets:[],strongestRarities:[],report,previous:[],top:[opportunity],aiConfigured:false}});
+    if(path.endsWith("/overview"))return route.fulfill({json:{asOf:dateNow,priced:1,catalogPrintings:3,regime:"Bullish",windows:changes.map(c=>({...c,to:dateNow,compared:1,rising:1,falling:0,unchanged:0})),index:[{date:"2026-11-01T00:00:00Z",index:100,compared:1},{date:dateNow,index:105,compared:1}],strongestSets:[],strongestRarities:[],report,previous:[],top:[opportunity],aiConfigured:operator,isOperator:operator}});
+    if(path.includes("/bulk")) {
+      bulkRequests++;
+      expect(operator).toBe(true);
+      if(path.endsWith("/start")) job={generation:"bulk-1",status:"RUNNING",total:3,processed:1,completed:1,skipped:0,failed:0,unavailable:0,sourceUpdatedAt:dateNow,startedAt:dateNow,finishedAt:null,message:null,current:{cardId:"card_1",variant:"normal",label:"Mickey Mouse"}};
+      if(job&&path.endsWith("/pause"))job={...job,status:"PAUSED",current:null};
+      if(job&&path.endsWith("/resume"))job={...job,status:"RUNNING"};
+      if(job&&path.endsWith("/cancel"))job={...job,status:"CANCELLED",finishedAt:dateNow};
+      return route.fulfill({json:{configured:true,job}});
+    }
     if(path.endsWith("/opportunities"))return route.fulfill({json:{asOf:dateNow,items:[opportunity],total:1,page:1,limit:40,rarities:["Iconic","Enchanted","Special","Promo","Epic"]}});
     if(path.endsWith("/cards"))return route.fulfill({json:[premiumCard]});
     if(path.endsWith("/cards/card_1"))return route.fulfill({json:{card:premiumCard,variant:"normal",technical,points:[],asOf:dateNow,report,opportunity,aiConfigured:false}});
@@ -484,8 +494,14 @@ test("market intelligence is members-only and all four sections work on mobile",
   await page.getByRole("link",{name:"Market Intelligence",exact:true}).last().click();
   await expect(page.getByRole("heading",{name:"Lorcana market radar"})).toBeVisible();
   await expect(page.getByText("Bullish")).toBeVisible();
+  await expect(page.getByRole("button",{name:/Analyse All Collectibles/})).toHaveCount(0);
+  expect(bulkRequests).toBe(0);
   await page.getByRole("tab",{name:"Opportunities",exact:true}).click();
   await expect(page.getByText("Momentum watch")).toBeVisible();
+  await page.getByText(/About research categories/).click();
+  await expect(page.getByText(/Competitive-demand factor assessed/)).toBeVisible();
+  await page.getByLabel("Research category").selectOption("buy");
+  await expect(page.locator("#research-category-explanation")).toContainText("evidence coverage ≥65%");
   await page.getByRole("button",{name:"Research →"}).click();
   await expect(page.getByRole("heading",{name:"Mickey Mouse – Brave Little Tailor"})).toBeVisible();
   await expect(page.getByText(/AI provider is not configured/)).toBeVisible();
@@ -493,4 +509,16 @@ test("market intelligence is members-only and all four sections work on mobile",
   await expect(page.getByRole("heading",{name:"Ranked acquisition shortlist"})).toBeVisible();
   const width=await page.evaluate(()=>({content:document.documentElement.scrollWidth,viewport:innerWidth}));
   expect(width.content).toBeLessThanOrEqual(width.viewport);
+  operator=true;
+  await page.goto("/intelligence");
+  await page.getByRole("button",{name:/Analyse All Collectibles/}).click();
+  await expect(page.getByText("1 / 3 printings processed")).toBeVisible();
+  await page.getByRole("button",{name:"Pause",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Resume",exact:true})).toBeVisible();
+  await page.reload();
+  await page.getByRole("button",{name:"Resume",exact:true}).click();
+  await page.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(page.getByText("Cancelled",{exact:true})).toBeVisible();
+  const operatorWidth=await page.evaluate(()=>({content:document.documentElement.scrollWidth,viewport:innerWidth}));
+  expect(operatorWidth.content).toBeLessThanOrEqual(operatorWidth.viewport);
 });

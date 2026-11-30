@@ -3,10 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach,describe,it,expect,vi } from "vitest";
 import IntelligencePage from "../pages/IntelligencePage";
-import type { AdvisorResult, CardResearch, IntelCard, Opportunity, Overview, ReportView, Technical } from "../types/intelligence";
+import type { AdvisorResult, BulkResearchJob, BulkResearchStatus, CardResearch, IntelCard, Opportunity, Overview, ReportView, Technical } from "../types/intelligence";
 import { intelligence } from "../services/api";
 vi.mock("../context/AuthContext",()=>({useAuth:()=>({user:{id:"user",username:"collector"}})}));
-vi.mock("../services/api",()=>({intelligence:{overview:vi.fn(),opportunities:vi.fn(),search:vi.fn(),card:vi.fn(),research:vi.fn(),briefing:vi.fn(),advisor:vi.fn()}}));
+vi.mock("../services/api",()=>({intelligence:{overview:vi.fn(),opportunities:vi.fn(),search:vi.fn(),card:vi.fn(),research:vi.fn(),briefing:vi.fn(),advisor:vi.fn(),bulkStatus:vi.fn(),bulkStart:vi.fn(),bulkControl:vi.fn()}}));
 const now="2026-11-30T00:00:00Z";
 const card:IntelCard={id:"a",name:"Elsa",subtitle:"Spirit",cardNumber:"1/204",setName:"First",setCode:"1",rarity:"Enchanted",foilTypes:["None","Lava"],imageUrl:""};
 const changes=[1,7,30,90].map(days=>({days,from:"2026-11-01T00:00:00Z",change:days===90?null:7}));
@@ -15,7 +15,7 @@ const payload={summary:{text:"Cited collector interest",sources:["S1"]},positive
 const report:ReportView={status:"COMPLETED",updatedAt:now,payload};
 const none:ReportView={status:"NONE",updatedAt:null,payload:null};
 const opportunity:Opportunity={card,variant:"normal",technical,fundamentalScore:82,fundamentalCoverage:75,sentimentScore:75,confidence:"Medium",referencePrice:25,discount:20,signal:"Buy candidate",category:"buy",reason:"Evidence supports research",researchedAt:now,competitiveScore:70};
-const overview:Overview={asOf:now,priced:10,catalogPrintings:12,regime:"Bullish",windows:[1,7,30,90].map(days=>({days,from:"2026-11-01T00:00:00Z",to:now,change:days===90?null:7,compared:10,rising:7,falling:2,unchanged:1})),index:[{date:"2026-11-01T00:00:00Z",index:100,compared:10},{date:now,index:107,compared:10}],strongestSets:[{name:"First",change:7,compared:10}],strongestRarities:[],report,previous:[{key:"archive",report}],top:[opportunity],aiConfigured:true};
+const overview:Overview={asOf:now,priced:10,catalogPrintings:12,regime:"Bullish",windows:[1,7,30,90].map(days=>({days,from:"2026-11-01T00:00:00Z",to:now,change:days===90?null:7,compared:10,rising:7,falling:2,unchanged:1})),index:[{date:"2026-11-01T00:00:00Z",index:100,compared:10},{date:now,index:107,compared:10}],strongestSets:[{name:"First",change:7,compared:10}],strongestRarities:[],report,previous:[{key:"archive",report}],top:[opportunity],aiConfigured:true,isOperator:false};
 const detail:CardResearch={card,variant:"normal",technical,archive:[{key:"past",report,opportunity,changeSince:10}],points:[{runId:1,date:"2026-11-01T00:00:00Z",price:15},{runId:2,date:now,price:20}],asOf:now,report,opportunity,aiConfigured:true};
 const advisor:AdvisorResult={asOf:now,budget:50,objective:"wishlist",shortlist:[{...opportunity,owned:1,desired:2,missing:0,target:25,atTarget:true,priority:"High",surplus:0,quantity:2,total:40,advisorReason:"At target"}],spent:40,remaining:10,pricedCopies:1,unpricedCopies:0,concentration:[{name:"First",value:20,share:100}],wishlistAtTarget:[],surplus:[],risk:[]};
 function show(path="/intelligence"){return render(<MemoryRouter initialEntries={[path]}><IntelligencePage/></MemoryRouter>);}
@@ -62,6 +62,65 @@ describe("Market intelligence workspace",()=>{
   await screen.findByRole("option",{name:"Promo"});
   const rarity=screen.getByLabelText("Rarity") as HTMLSelectElement;
   expect(Array.from(rarity.options).map(o=>o.textContent)).toEqual(["All premium rarities","Iconic","Enchanted","Special","Promo","Epic"]);
+ });
+ it("shows a touch-accessible guide and updates the selected category explanation",async()=>{
+  const user=userEvent.setup();show("/intelligence?section=opportunities");
+  await screen.findByText("Buy candidate");
+  const category=screen.getByLabelText("Research category");
+  await user.selectOptions(category,"buy");
+  expect(category).toHaveAccessibleDescription(/fundamentals ≥70\/100.*evidence coverage ≥65%.*sentiment ≥60\/100/);
+  await user.click(screen.getByText(/About research categories/));
+  expect(screen.getByText(/Competitive-demand factor assessed at ≥70/)).toBeVisible();
+  expect(screen.getByText(/25% below the recorded price high/)).toBeVisible();
+  expect(screen.getByText(/does not require the full buy-candidate criteria/)).toBeVisible();
+  await user.selectOptions(category,"momentum");
+  expect(category).toHaveAccessibleDescription(/Price rose at least 5% over seven days/);
+ });
+ it("hides operator controls and does not load bulk status for regular members",async()=>{
+  show();await screen.findByRole("heading",{name:"AI daily briefing"});
+  expect(screen.queryByRole("region",{name:"Bulk collectible analysis"})).not.toBeInTheDocument();
+  expect(intelligence.bulkStatus).not.toHaveBeenCalled();
+ });
+ it("starts, pauses, resumes and cancels bulk analysis with progress visible",async()=>{
+  const user=userEvent.setup();
+  vi.mocked(intelligence.overview).mockResolvedValue({...overview,isOperator:true});
+  const job:BulkResearchJob={generation:"bulk-1",status:"RUNNING",total:12,processed:3,completed:1,skipped:1,failed:0,unavailable:1,sourceUpdatedAt:now,startedAt:now,finishedAt:null,message:null,current:{cardId:"a",variant:"holofoil",label:"Elsa · Spirit"}};
+  let status:BulkResearchStatus={configured:true,job:null};
+  vi.mocked(intelligence.bulkStatus).mockImplementation(async()=>status);
+  vi.mocked(intelligence.bulkStart).mockImplementation(async()=>status={configured:true,job});
+  vi.mocked(intelligence.bulkControl).mockImplementation(async(action)=>status={configured:true,job:{...job,status:action==="pause"?"PAUSED":action==="resume"?"RUNNING":"CANCELLED",current:null}});
+  show();
+  const start=await screen.findByRole("button",{name:/Analyse All Collectibles/});
+  await waitFor(()=>expect(start).toBeEnabled());await user.click(start);
+  await screen.findByText("3 / 12 printings processed");
+  expect(screen.getByRole("progressbar",{name:"Bulk research progress"})).toHaveAttribute("value","3");
+  expect(screen.getByText("Current: Elsa · Spirit · Holofoil")).toBeInTheDocument();
+  await user.click(screen.getByRole("button",{name:"Pause"}));
+  await screen.findByRole("button",{name:"Resume"});
+  expect(intelligence.bulkControl).toHaveBeenLastCalledWith("pause","bulk-1");
+  await user.click(screen.getByRole("button",{name:"Resume"}));
+  await screen.findByRole("button",{name:"Pause"});
+  expect(intelligence.bulkControl).toHaveBeenLastCalledWith("resume","bulk-1");
+  await user.click(screen.getByRole("button",{name:"Cancel"}));
+  await screen.findByText("Cancelled");
+  expect(intelligence.bulkControl).toHaveBeenLastCalledWith("cancel","bulk-1");
+  expect(screen.getByRole("button",{name:/Analyse All Collectibles/})).toBeInTheDocument();
+ });
+ it("disables bulk analysis when the AI provider is unconfigured",async()=>{
+  vi.mocked(intelligence.overview).mockResolvedValue({...overview,isOperator:true});
+  vi.mocked(intelligence.bulkStatus).mockResolvedValue({configured:false,job:null});
+  show();await screen.findByText("Configure the AI provider to start or resume analysis.");
+  expect(screen.getByRole("button",{name:/Analyse All Collectibles/})).toBeDisabled();
+ });
+ it("reports bulk action errors and leaves the operator able to retry",async()=>{
+  const user=userEvent.setup();
+  vi.mocked(intelligence.overview).mockResolvedValue({...overview,isOperator:true});
+  vi.mocked(intelligence.bulkStatus).mockResolvedValue({configured:true,job:null});
+  vi.mocked(intelligence.bulkStart).mockRejectedValueOnce(new Error("Another bulk analysis is active"));
+  show();const start=await screen.findByRole("button",{name:/Analyse All Collectibles/});
+  await waitFor(()=>expect(start).toBeEnabled());await user.click(start);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Another bulk analysis is active");
+  await waitFor(()=>expect(start).toBeEnabled());
  });
  it("supports a direct printing research link and asynchronous report generation",async()=>{
   const user=userEvent.setup();

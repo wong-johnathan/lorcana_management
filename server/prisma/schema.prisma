@@ -515,3 +515,26 @@ model MarketIntelligenceReport {
   @@index([kind, runId])
   @@index([cardId, variant, updatedAt])
 }
+
+// Durable singleton bulk research queue. Exact printings and the source
+// snapshot are frozen when an operator starts a run; a lease survives restarts.
+model MarketIntelligenceBulkJob {
+  id                  String   @id
+  generation          String   @default("")
+  status              String   @default("IDLE")
+  runId               Int?
+  sourceUpdatedAt     DateTime?
+  items               Json     @default("[]")
+  cursor              Int      @default(0)
+  completed           Int      @default(0)
+  skipped             Int      @default(0)
+  failed              Int      @default(0)
+  unavailable         Int      @default(0)
+  consecutiveFailures Int      @default(0)
+  message             String?
+  leaseOwner          String?
+  leaseUntil          DateTime?
+  startedAt           DateTime?
+  finishedAt          DateTime?
+  updatedAt           DateTime @updatedAt
+}
