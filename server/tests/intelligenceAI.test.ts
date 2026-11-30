@@ -26,7 +26,7 @@ describe("source-grounded intelligence",()=>{
  });
  it("searches recent public sources, deduplicates URLs and keeps only explicit dates",async()=>{
   expect(researchQueries(requestCard)[0].query).toContain("1/204");
-  expect(researchQueries(market)[0].query).toContain("Disney Lorcana TCG");
+  expect(researchQueries(market)[0].query).toContain("Disney Lorcana TCG (Iconic OR Enchanted OR Special OR Promo OR Epic)");
   vi.stubEnv("SEARXNG_URL","https://search.test");
   const f=vi.fn().mockResolvedValueOnce({ok:true,text:async()=>html("a.test")}).mockResolvedValueOnce({ok:true,text:async()=>html("a.test")}).mockResolvedValueOnce({ok:true,text:async()=>html("b.test").replace("2026-11-01","invalid")}).mockRejectedValueOnce(new Error("offline"));
   vi.stubGlobal("fetch",f);

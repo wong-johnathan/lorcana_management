@@ -35,6 +35,17 @@ describe("deterministic market metrics",()=>{
   expect(t.average7).toBe(186.5);expect(t.median30).toBe(175);expect(t.high).toBe(190);expect(t.drawdown).toBe(0);
   expect(t.volatility).not.toBeNull();expect(t.relative7).not.toBeNull();
  });
+ it("excludes ordinary and unknown rarities from price comparisons and the index",()=>{
+  const excluded=makeCard("ordinary",{externalId:12,tcgPlayerId:12,rarity:"Legendary"});
+  const unknown=makeCard("unknown",{externalId:13,tcgPlayerId:13,rarity:"Unknown"});
+  const premium=makeCard("premium",{externalId:14,tcgPlayerId:14,rarity:"epic",foilTypes:["None"]});
+  const r=runs.slice(-2);
+  const d=buildMarket([excluded,unknown,premium],r,[{runId:r[0].id,productId:12,variant:"Normal",marketPrice:10},{runId:r[1].id,productId:12,variant:"Normal",marketPrice:1000},{runId:r[0].id,productId:14,variant:"Normal",marketPrice:10},{runId:r[1].id,productId:14,variant:"Normal",marketPrice:12}]);
+  expect(d.cards.map(c=>c.id)).toEqual(["premium"]);
+  expect(d).toMatchObject({priced:1,catalogPrintings:1});
+  expect(d.windows[0]).toMatchObject({change:20,compared:1});
+  expect(d.index.at(-1)?.index).toBe(120);
+ });
  it("handles insufficient history, disjoint runs and unsupported finishes",()=>{
   expect(buildMarket(cards,[],[])).toMatchObject({priced:0,regime:"Insufficient history",index:[]});
   const recent=runs.slice(-2);

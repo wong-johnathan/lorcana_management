@@ -458,16 +458,17 @@ test("market intelligence is members-only and all four sections work on mobile",
   const changes = [1,7,30,90].map(days => ({days,from:"2026-11-01T00:00:00Z",change:days===90?null:5}));
   const technical = {price:20,sourceUpdatedAt:dateNow,observations:20,changes,low:15,high:25,average7:20,average30:21,median30:25,volatility:3,drawdown:-20,relative7:1};
   const report = {status:"NOT_CONFIGURED",updatedAt:null,payload:null};
-  const opportunity = {card,variant:"normal",technical,fundamentalScore:null,fundamentalCoverage:0,sentimentScore:null,confidence:"Insufficient",referencePrice:25,discount:20,signal:"Momentum watch",category:"momentum",reason:"Observed price movement",researchedAt:null,competitiveScore:null};
+  const premiumCard = {...card,rarity:"Enchanted"};
+  const opportunity = {card:premiumCard,variant:"normal",technical,fundamentalScore:null,fundamentalCoverage:0,sentimentScore:null,confidence:"Insufficient",referencePrice:25,discount:20,signal:"Momentum watch",category:"momentum",reason:"Observed price movement",researchedAt:null,competitiveScore:null};
   let requests = 0;
   await page.route("**/api/intelligence/**", async route => {
     requests++;
     expect(route.request().headers()["authorization"]).toBe("Bearer "+validClientToken);
     const path=new URL(route.request().url()).pathname;
     if(path.endsWith("/overview"))return route.fulfill({json:{asOf:dateNow,priced:1,catalogPrintings:3,regime:"Bullish",windows:changes.map(c=>({...c,to:dateNow,compared:1,rising:1,falling:0,unchanged:0})),index:[{date:"2026-11-01T00:00:00Z",index:100,compared:1},{date:dateNow,index:105,compared:1}],strongestSets:[],strongestRarities:[],report,previous:[],top:[opportunity],aiConfigured:false}});
-    if(path.endsWith("/opportunities"))return route.fulfill({json:{asOf:dateNow,items:[opportunity],total:1,page:1,limit:40,rarities:["Legendary"]}});
-    if(path.endsWith("/cards"))return route.fulfill({json:[card]});
-    if(path.endsWith("/cards/card_1"))return route.fulfill({json:{card,variant:"normal",technical,points:[],asOf:dateNow,report,opportunity,aiConfigured:false}});
+    if(path.endsWith("/opportunities"))return route.fulfill({json:{asOf:dateNow,items:[opportunity],total:1,page:1,limit:40,rarities:["Iconic","Enchanted","Special","Promo","Epic"]}});
+    if(path.endsWith("/cards"))return route.fulfill({json:[premiumCard]});
+    if(path.endsWith("/cards/card_1"))return route.fulfill({json:{card:premiumCard,variant:"normal",technical,points:[],asOf:dateNow,report,opportunity,aiConfigured:false}});
     if(path.endsWith("/advisor"))return route.fulfill({json:{asOf:dateNow,budget:500,objective:"collector",shortlist:[],spent:0,remaining:500,pricedCopies:1,unpricedCopies:0,concentration:[],wishlistAtTarget:[],surplus:[],risk:[]}});
     return route.fulfill({status:404,json:{error:"Unmocked intelligence route"}});
   });

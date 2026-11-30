@@ -7,6 +7,7 @@ import {
   type InventoryCounts,
   totalInventoryCount,
 } from "../utils/cardVariants";
+import { isIntelligenceRarity } from "../utils/intelligenceRarities";
 import { cardImageUrl, fallbackCardImage } from "../utils/cardImages";
 import CardPriceTable from "./CardPriceTable";
 import CardPriceHistoryChart from "./CardPriceHistoryChart";
@@ -163,7 +164,7 @@ export default function CardDetail({
               </div>
             )}
 
-            {onAdd && <a href={`/intelligence?section=research&card=${encodeURIComponent(card.id)}&variant=${variants[0]??"normal"}`} className="block text-sm text-amber-300 hover:underline">AI Market Intelligence →</a>}
+            {onAdd && isIntelligenceRarity(card.rarity) && <a href={`/intelligence?section=research&card=${encodeURIComponent(card.id)}&variant=${variants[0]??"normal"}`} className="block text-sm text-amber-300 hover:underline">AI Market Intelligence →</a>}
             {onAdd && <a href={`/collector?section=wishlist%20%26%20costs&card=${encodeURIComponent(card.id)}`} className="block text-sm text-amber-300 hover:underline">Wishlist, goals & purchase cost →</a>}
             {onAdd && (
               <div className="space-y-2">

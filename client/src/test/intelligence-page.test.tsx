@@ -21,7 +21,7 @@ const advisor:AdvisorResult={asOf:now,budget:50,objective:"wishlist",shortlist:[
 function show(path="/intelligence"){return render(<MemoryRouter initialEntries={[path]}><IntelligencePage/></MemoryRouter>);}
 beforeEach(()=>{
  vi.mocked(intelligence.overview).mockResolvedValue(overview);
- vi.mocked(intelligence.opportunities).mockResolvedValue({asOf:now,items:[opportunity],total:1,page:1,limit:40,rarities:["Enchanted"]});
+ vi.mocked(intelligence.opportunities).mockResolvedValue({asOf:now,items:[opportunity],total:1,page:1,limit:40,rarities:["Iconic","Enchanted","Special","Promo","Epic"]});
  vi.mocked(intelligence.search).mockResolvedValue([card]);
  vi.mocked(intelligence.card).mockResolvedValue(detail);
  vi.mocked(intelligence.advisor).mockResolvedValue(advisor);
@@ -53,6 +53,15 @@ describe("Market intelligence workspace",()=>{
   await user.selectOptions(screen.getByLabelText("Objective"),"wishlist");
   await user.click(screen.getByRole("button",{name:"Build shortlist"}));
   await waitFor(()=>expect(intelligence.advisor).toHaveBeenLastCalledWith(expect.objectContaining({budget:50,objective:"wishlist"})));
+ });
+ it("shows the fixed premium scope and only its rarity filters",async()=>{
+  show();
+  const scope=screen.getByLabelText("Research rarities");
+  expect(Array.from(scope.children).map(el=>el.textContent)).toEqual(["Iconic","Enchanted","Special","Promo","Epic"]);
+  await userEvent.click(screen.getByRole("tab",{name:"Opportunities"}));
+  await screen.findByRole("option",{name:"Promo"});
+  const rarity=screen.getByLabelText("Rarity") as HTMLSelectElement;
+  expect(Array.from(rarity.options).map(o=>o.textContent)).toEqual(["All premium rarities","Iconic","Enchanted","Special","Promo","Epic"]);
  });
  it("supports a direct printing research link and asynchronous report generation",async()=>{
   const user=userEvent.setup();

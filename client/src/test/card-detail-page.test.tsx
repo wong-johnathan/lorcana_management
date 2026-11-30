@@ -86,6 +86,18 @@ describe("CardDetailPage", () => {
     analysisGetMock.mockRejectedValue(new Error("No analysis"));
   });
 
+  it.each(["Iconic","Enchanted","Special","Promo","Epic","Legendary","Common"])("only links premium research for signed-in users (%s)", async (rarity) => {
+    localStorage.setItem("token", "test-token");
+    try {
+      cardsGetMock.mockResolvedValue({...card, rarity});
+      renderPage();
+      await screen.findByRole("heading", { name: "Mickey Mouse" });
+      const link=screen.queryByRole("link", {name:/AI Market Intelligence/});
+      if (["Legendary","Common"].includes(rarity)) expect(link).not.toBeInTheDocument();
+      else expect(link).toHaveAttribute("href", expect.stringContaining("/intelligence?section=research"));
+    } finally { localStorage.removeItem("token"); }
+  });
+
   it("renders the price-history chart on the actual database card page", async () => {
     renderPage();
 
