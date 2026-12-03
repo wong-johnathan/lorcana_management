@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import FilterSheet from "../components/FilterSheet";
 import { DESKTOP_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
@@ -184,6 +184,29 @@ function priceError(prices:PriceInputs){
  if(!Number.isFinite(min)||!Number.isFinite(max)||min<0||max<0||min>1e9||max>1e9)return "Enter prices from 0 to 1,000,000,000 USD.";
  return min>max?"Minimum price cannot exceed maximum price.":"";
 }
+type DropdownOption={value:string;label:string;description?:string};
+function ScreenerMultiSelect({label,emptyLabel,options,selected,onToggle}:{label:string;emptyLabel:string;options:DropdownOption[];selected:string[];onToggle:(value:string)=>void}){
+ const id=useId(),root=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),[expanded,setExpanded]=useState(false);
+ useEffect(()=>{
+   if(!expanded)return;
+   const outside=(event:MouseEvent)=>{if(!root.current?.contains(event.target as Node))setExpanded(false);};
+   document.addEventListener("click",outside);
+   return()=>document.removeEventListener("click",outside);
+ },[expanded]);
+ const summary=selected.length===0?emptyLabel:selected.length===1?options.find(option=>option.value===selected[0])?.label??selected[0]:`${selected.length} selected`;
+ return <div ref={root} className="relative min-w-0" onKeyDown={event=>{if(expanded&&event.key==="Escape"){event.stopPropagation();event.preventDefault();setExpanded(false);trigger.current?.focus();}}}>
+   <span id={id+"-label"} className="block text-xs font-medium text-gray-400 mb-1">{label}</span>
+   <button ref={trigger} type="button" className={mobileField+" flex w-full min-h-[44px] items-center justify-between gap-2 text-left hover:border-gray-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"} aria-labelledby={id+"-label "+id+"-summary"} aria-expanded={expanded} aria-controls={expanded?id+"-options":undefined} onClick={()=>setExpanded(value=>!value)}>
+     <span id={id+"-summary"} className="truncate">{summary}</span><svg aria-hidden="true" className={"h-4 w-4 shrink-0 text-gray-400 "+(expanded?"rotate-180":"")} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m5 7.5 5 5 5-5"/></svg>
+   </button>
+   {expanded&&<div id={id+"-options"} role="group" aria-labelledby={id+"-label"} className="mt-1 rounded-lg border border-gray-700 bg-gray-900 p-2 shadow-lg md:absolute md:inset-x-0 md:top-full md:z-30 md:min-w-[220px]">
+     <p className="px-2 pb-1 text-xs text-gray-400">{selected.length?"Matches any selected option.":"Choose any combination."}</p>
+     <div className="max-h-72 overflow-y-auto">{options.map(({value,label:optionLabel,description},index)=><label key={value} className="flex min-h-[44px] items-center gap-2 rounded-md px-2 py-1.5 text-sm cursor-pointer hover:bg-gray-800" title={description}>
+       <input type="checkbox" checked={selected.includes(value)} onChange={()=>onToggle(value)} aria-label={optionLabel} aria-describedby={description?id+"-hint-"+index:undefined} className="accent-amber-500 w-4 h-4 shrink-0"/><span>{optionLabel}</span>{description&&<span id={id+"-hint-"+index} className="sr-only">{description}</span>}
+     </label>)}</div>
+   </div>}
+ </div>;
+}
 function Screener({open}:{open:OpenResearch}){
  const desktop=useMediaQuery(DESKTOP_QUERY),[sheetOpen,setSheetOpen]=useState(false),filterTrigger=useRef<HTMLButtonElement>(null);
  const [draftSearch,setDraftSearch]=useState(""),[prices,setPrices]=useState<PriceInputs>({minPrice:screenerDefaults.minPrice,maxPrice:screenerDefaults.maxPrice});
@@ -215,12 +238,10 @@ function Screener({open}:{open:OpenResearch}){
  const resetFilters=()=>{setPrices({minPrice:screenerDefaults.minPrice,maxPrice:screenerDefaults.maxPrice});setFilters(f=>({...f,category:"all",rarity:"",minPrice:screenerDefaults.minPrice,maxPrice:screenerDefaults.maxPrice,page:1}));};
  const filterFields=<div className="space-y-4">
    <div className="flex items-center justify-between gap-2"><p className="text-xs text-gray-400">Filters apply automatically. Choose any combination.</p><button type="button" className={button+" shrink-0"} onClick={resetFilters} disabled={!filterCount}>Clear filters</button></div>
-   <div className="grid gap-4 md:grid-cols-[1.6fr_1fr]">
-     <fieldset className="min-w-0 rounded-lg border border-gray-700 p-3"><legend className="px-1 text-sm font-semibold text-gray-200">Opportunity categories</legend><p className="text-xs text-gray-400 mb-2">{selectedCategories.length?"Matches any selected category.":"No selection — all opportunities."}</p>
-       <div className="grid grid-cols-2 gap-1">{categoryOptions.map(([value,label,description])=><label key={value} className="flex gap-2 min-h-[44px] items-center rounded-md px-1.5 py-1.5 cursor-pointer hover:bg-gray-800 text-sm" title={description}><input type="checkbox" checked={selectedCategories.includes(value)} onChange={()=>toggleCategory(value)} aria-label={label} aria-describedby={`intel-category-${value}-hint`} className="accent-amber-500 w-4 h-4 shrink-0"/><span>{label}</span><span id={`intel-category-${value}-hint`} className="sr-only">{description}</span></label>)}</div>
-     </fieldset>
-     <div className="space-y-3 min-w-0"><fieldset className="rounded-lg border border-gray-700 p-3"><legend className="px-1 text-sm font-semibold text-gray-200">Rarity</legend><p className="text-xs text-gray-400 mb-2">{selectedRarities.length?"Matches any selected rarity.":"No selection — all premium rarities."}</p><div className="grid grid-cols-2 gap-1">{INTELLIGENCE_RARITIES.map(rarity=><label key={rarity} className="flex gap-2 items-center min-h-[44px] rounded px-1.5 py-1.5 text-sm cursor-pointer hover:bg-gray-800"><input type="checkbox" checked={selectedRarities.includes(rarity)} onChange={()=>toggleRarity(rarity)} className="accent-amber-500 w-4 h-4 shrink-0"/><span>{rarity}</span></label>)}</div></fieldset>
-     <fieldset className="rounded-lg border border-gray-700 p-3"><legend className="px-1 text-sm font-semibold text-gray-200">Market price (USD)</legend><div className="grid grid-cols-2 gap-2"><label className="text-xs text-gray-400 min-w-0">Min price (USD)<input className={mobileField+" block w-full mt-1 min-h-[44px]"} type="number" inputMode="decimal" min="0" max="1000000000" step=".01" value={prices.minPrice} onChange={e=>setPrices(p=>({...p,minPrice:e.target.value}))}/></label><label className="text-xs text-gray-400 min-w-0">Max price (USD)<input className={mobileField+" block w-full mt-1 min-h-[44px]"} type="number" inputMode="decimal" min="0" max="1000000000" step=".01" value={prices.maxPrice} onChange={e=>setPrices(p=>({...p,maxPrice:e.target.value}))} placeholder="No max"/></label></div>{invalidPrices&&<p role="alert" className="text-red-300 text-xs mt-2">{invalidPrices} Showing the last valid price range.</p>}</fieldset></div>
+   <div className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
+     <ScreenerMultiSelect label="Opportunity categories" emptyLabel="All opportunities" options={categoryOptions.map(([value,label,description])=>({value,label,description}))} selected={selectedCategories} onToggle={toggleCategory}/>
+     <ScreenerMultiSelect label="Rarity" emptyLabel="All premium rarities" options={INTELLIGENCE_RARITIES.map(value=>({value,label:value}))} selected={selectedRarities} onToggle={toggleRarity}/>
+     <div className="grid grid-cols-2 gap-2 min-w-0 md:col-span-2 lg:col-span-1"><label className="text-xs font-medium text-gray-400 min-w-0">Min price (USD)<input className={mobileField+" block w-full mt-1 min-h-[44px]"} type="number" inputMode="decimal" min="0" max="1000000000" step=".01" value={prices.minPrice} onChange={e=>setPrices(p=>({...p,minPrice:e.target.value}))}/></label><label className="text-xs font-medium text-gray-400 min-w-0">Max price (USD)<input className={mobileField+" block w-full mt-1 min-h-[44px]"} type="number" inputMode="decimal" min="0" max="1000000000" step=".01" value={prices.maxPrice} onChange={e=>setPrices(p=>({...p,maxPrice:e.target.value}))} placeholder="No max"/></label>{invalidPrices&&<p role="alert" className="col-span-2 text-red-300 text-xs">{invalidPrices} Showing the last valid price range.</p>}</div>
    </div>
    <details className="rounded-md border border-gray-700 bg-gray-950 p-3"><summary className="cursor-pointer text-sm text-amber-300 font-medium">ⓘ About research categories</summary><dl className="grid gap-3 mt-3 md:grid-cols-2">{filterLabels.map(([value,label,description])=><div key={value}><dt className="text-sm font-semibold text-gray-200">{label}</dt><dd className="text-xs text-gray-400 mt-1">{description}</dd></div>)}</dl><p className="text-xs text-gray-500 mt-3">Historical prices and cited evidence are research inputs, not guaranteed returns. Some filters can overlap.</p></details>
  </div>;

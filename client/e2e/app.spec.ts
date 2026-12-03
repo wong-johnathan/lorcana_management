@@ -511,8 +511,10 @@ test("market intelligence is members-only and all four sections work on mobile",
   await page.setViewportSize({width:390,height:844});
   await filterSheet.getByText(/About research categories/).click();
   await expect(filterSheet.locator("details").getByText(/Competitive-demand factor assessed/)).toBeVisible();
+  await filterSheet.getByRole("button",{name:/^Opportunity categories/}).click();
   await filterSheet.getByRole("checkbox",{name:"Buy candidates",exact:true}).check();
   await filterSheet.getByRole("checkbox",{name:"Momentum opportunities",exact:true}).check();
+  await filterSheet.getByRole("button",{name:/^Rarity/}).click();
   await filterSheet.getByRole("checkbox",{name:"Iconic",exact:true}).check();
   await filterSheet.getByRole("checkbox",{name:"Promo",exact:true}).check();
   await expect.poll(()=>opportunityFilters.get("category")).toBe("buy,momentum");
@@ -524,7 +526,13 @@ test("market intelligence is members-only and all four sections work on mobile",
   await expect.poll(()=>opportunityFilters.get("search")).toBe("Mickey");
   await expect(page.getByRole("button",{name:"Apply filters"})).toHaveCount(0);
   await page.setViewportSize({width:1280,height:844});
+  await expect(page.getByRole("checkbox",{name:"Buy candidates",exact:true})).toHaveCount(0);
+  const screener=page.getByRole("heading",{name:"Opportunity screener"}).locator("..");
+  const compactHeight=(await screener.boundingBox())!.height;
+  await page.getByRole("button",{name:"Opportunity categories 2 selected"}).click();
   await expect(page.getByRole("checkbox",{name:"Buy candidates",exact:true})).toBeChecked();
+  expect((await screener.boundingBox())!.height).toBe(compactHeight);
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("table")).toBeVisible();
   await page.setViewportSize({width:390,height:844});
   await page.getByRole("button",{name:"Research →"}).click();
