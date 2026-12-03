@@ -39,6 +39,7 @@ describe("Market intelligence workspace",()=>{
   expect(screen.getByRole("link",{name:/Example source/})).toHaveAttribute("href","https://source.test/1");
   await user.click(screen.getByRole("tab",{name:"Opportunities"}));
   await screen.findByText("Buy candidate");
+  await user.click(screen.getByRole("button",{name:/^Opportunity categories/}));
   await user.click(screen.getByRole("checkbox",{name:"Buy candidates"}));
   await waitFor(()=>expect(intelligence.opportunities).toHaveBeenLastCalledWith(expect.objectContaining({category:"buy"})));
   await user.click(screen.getByRole("button",{name:"Research →"}));
@@ -59,12 +60,14 @@ describe("Market intelligence workspace",()=>{
   const scope=screen.getByLabelText("Research rarities");
   expect(Array.from(scope.children).map(el=>el.textContent)).toEqual(["Iconic","Enchanted","Special","Promo","Epic"]);
   await userEvent.click(screen.getByRole("tab",{name:"Opportunities"}));
+  await userEvent.click(screen.getByRole("button",{name:/^Rarity/}));
   const rarity=screen.getByRole("group",{name:"Rarity"});
   expect(within(rarity).getAllByRole("checkbox").map(el=>el.closest("label")?.textContent)).toEqual(["Iconic","Enchanted","Special","Promo","Epic"]);
  });
  it("shows a touch-accessible guide and descriptive checkboxes",async()=>{
   const user=userEvent.setup();show("/intelligence?section=opportunities");
   await screen.findByText("Buy candidate");
+  await user.click(screen.getByRole("button",{name:/^Opportunity categories/}));
   const buy=screen.getByRole("checkbox",{name:"Buy candidates"});
   await user.click(buy);
   expect(buy).toHaveAccessibleDescription(/fundamentals ≥70\/100.*evidence coverage ≥65%.*sentiment ≥60\/100/);
@@ -73,22 +76,31 @@ describe("Market intelligence workspace",()=>{
   expect(guide.getByText(/Competitive-demand factor assessed at ≥70/)).toBeVisible();
   expect(guide.getByText(/25% below the recorded price high/)).toBeVisible();
   expect(guide.getByText(/does not require the full buy-candidate criteria/)).toBeVisible();
+  await user.click(screen.getByRole("button",{name:/^Opportunity categories/}));
   const momentum=screen.getByRole("checkbox",{name:"Momentum opportunities"});await user.click(momentum);
   expect(momentum).toHaveAccessibleDescription(/Price rose at least 5% over seven days/);
-  expect(buy).toBeChecked();expect(momentum).toBeChecked();
+  expect(screen.getByRole("checkbox",{name:"Buy candidates"})).toBeChecked();expect(momentum).toBeChecked();
   await waitFor(()=>expect(intelligence.opportunities).toHaveBeenLastCalledWith(expect.objectContaining({category:"buy,momentum",page:1})));
  });
  it("applies multiple rarities and categories immediately, clears them and resets pagination",async()=>{
   const user=userEvent.setup();
   vi.mocked(intelligence.opportunities).mockImplementation(async filters=>({asOf:now,items:[opportunity],total:100,page:Number(filters.page),limit:40,rarities:["Iconic","Enchanted","Special","Promo","Epic"]}));
   show("/intelligence?section=opportunities");await screen.findByText("Page 1 of 3");
+  expect(screen.queryByRole("checkbox",{name:"Buy candidates"})).not.toBeInTheDocument();
+  expect(screen.queryByRole("checkbox",{name:"Iconic"})).not.toBeInTheDocument();
   await user.click(screen.getByRole("button",{name:"Next"}));await screen.findByText("Page 2 of 3");
+  await user.click(screen.getByRole("button",{name:/^Opportunity categories/}));
   await user.click(screen.getByRole("checkbox",{name:"Buy candidates"}));
   await user.click(screen.getByRole("checkbox",{name:"Momentum opportunities"}));
+  await user.click(screen.getByRole("button",{name:/^Rarity/}));
   await user.click(screen.getByRole("checkbox",{name:"Promo"}));
   await user.click(screen.getByRole("checkbox",{name:"Iconic"}));
   await waitFor(()=>expect(intelligence.opportunities).toHaveBeenLastCalledWith(expect.objectContaining({category:"buy,momentum",rarity:"Iconic,Promo",page:1})));
   expect(screen.queryByRole("button",{name:"Apply filters"})).not.toBeInTheDocument();
+  expect(screen.queryByRole("checkbox",{name:"Buy candidates"})).not.toBeInTheDocument();
+  const rarityButton=screen.getByRole("button",{name:"Rarity 2 selected"});
+  await user.keyboard("{Escape}");
+  expect(rarityButton).toHaveFocus();expect(rarityButton).toHaveAttribute("aria-expanded","false");
   await user.click(screen.getByRole("button",{name:"Clear filters"}));
   await waitFor(()=>expect(intelligence.opportunities).toHaveBeenLastCalledWith(expect.objectContaining({category:"all",rarity:"",page:1})));
  });
@@ -126,11 +138,12 @@ describe("Market intelligence workspace",()=>{
    expect(screen.queryByRole("group",{name:"Rarity"})).not.toBeInTheDocument();expect(screen.queryByRole("table")).not.toBeInTheDocument();
    const trigger=screen.getByRole("button",{name:"Filters"});await user.click(trigger);
    const sheet=screen.getByRole("dialog",{name:"Opportunity filters"});expect(document.body.style.overflow).toBe("hidden");
+   await user.click(within(sheet).getByRole("button",{name:/^Rarity/}));
    await user.click(within(sheet).getByRole("checkbox",{name:"Iconic"}));await user.click(within(sheet).getByRole("checkbox",{name:"Promo"}));
    await waitFor(()=>expect(intelligence.opportunities).toHaveBeenLastCalledWith(expect.objectContaining({rarity:"Iconic,Promo",page:1})));
    await user.click(within(sheet).getByRole("button",{name:/Show (?:\d+ )?results?/}));
    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();expect(document.body.style.overflow).toBe("");expect(trigger).toHaveFocus();
-   await user.click(screen.getByRole("button",{name:"Filters (2)"}));expect(screen.getByRole("checkbox",{name:"Iconic"})).toBeChecked();
+   await user.click(screen.getByRole("button",{name:"Filters (2)"}));await user.click(screen.getByRole("button",{name:/^Rarity/}));expect(screen.getByRole("checkbox",{name:"Iconic"})).toBeChecked();
   }finally{if(descriptor)Object.defineProperty(window,"matchMedia",descriptor);else Reflect.deleteProperty(window,"matchMedia");}
  });
  it("hides operator controls and does not load bulk status for regular members",async()=>{
