@@ -27,6 +27,19 @@ beforeEach(()=>{
  vi.mocked(intelligence.advisor).mockResolvedValue(advisor);
 });
 describe("Market intelligence workspace",()=>{
+ it("links each opportunity to its exact card and uses the cached artwork with fallback",async()=>{
+  const pictured={...card,id:"card with space",imageUrl:"https://source.test/card.jpg"};
+  vi.mocked(intelligence.opportunities).mockResolvedValue({asOf:now,items:[{...opportunity,card:pictured},opportunity],total:2,page:1,limit:40,rarities:["Iconic","Enchanted","Special","Promo","Epic"]});
+  show("/intelligence?section=opportunities");
+  const links=await screen.findAllByRole("link",{name:"View card: Elsa – Spirit (opens in new tab)"});
+  expect(links[0]).toHaveAttribute("href","/database/card%20with%20space");expect(links[0]).toHaveAttribute("target","_blank");
+  const art=within(links[0]).getByRole("img",{name:"Elsa – Spirit card"});
+  expect(art).toHaveAttribute("src","/api/card-images/card%20with%20space");expect(art).toHaveAttribute("loading","lazy");
+  fireEvent.error(art);expect(art).toHaveAttribute("src",pictured.imageUrl);
+  fireEvent.error(art);expect(art).toHaveAttribute("src","/card-unavailable.svg");
+  expect(within(links[1]).getByRole("img")).toHaveAttribute("src","/card-unavailable.svg");
+  expect(screen.getAllByRole("button",{name:"Research →"})).toHaveLength(2);
+ });
  it("renders actual metric summaries and navigates between all four tabs",async()=>{
   const user=userEvent.setup();show();
   await screen.findByRole("heading",{name:"AI daily briefing"});

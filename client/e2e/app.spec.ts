@@ -458,7 +458,8 @@ test("market intelligence is members-only and all four sections work on mobile",
   const changes = [1,7,30,90].map(days => ({days,from:"2026-11-01T00:00:00Z",change:days===90?null:5}));
   const technical = {price:20,sourceUpdatedAt:dateNow,observations:20,changes,low:15,high:25,average7:20,average30:21,median30:25,volatility:3,drawdown:-20,relative7:1};
   const report = {status:"NOT_CONFIGURED",updatedAt:null,payload:null};
-  const premiumCard = {...card,rarity:"Enchanted"};
+  const premiumCard = {...card,rarity:"Enchanted",imageUrl:"https://example.test/card.jpg"};
+  await page.route("**/api/card-images/card_1",route=>route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="67"><rect width="48" height="67" fill="gold"/></svg>'}));
   const opportunity = {card:premiumCard,variant:"normal",technical,fundamentalScore:null,fundamentalCoverage:0,sentimentScore:null,confidence:"Insufficient",referencePrice:25,discount:20,signal:"Momentum watch",category:"momentum",reason:"Observed price movement",researchedAt:null,competitiveScore:null};
   let requests = 0, operator = false, bulkRequests = 0;
   let opportunityFilters=new URLSearchParams();
@@ -502,6 +503,12 @@ test("market intelligence is members-only and all four sections work on mobile",
   await expect(page.getByText("Momentum watch")).toBeVisible();
   await expect(page.getByRole("table")).toHaveCount(0);
   await expect(page.getByText("Market price",{exact:true})).toBeVisible();
+  const cardLink=page.getByRole("link",{name:/View card: Mickey Mouse/});
+  await expect(cardLink).toHaveAttribute("href","/database/card_1");
+  await expect(cardLink).toHaveAttribute("target","_blank");
+  const thumbnail=cardLink.getByRole("img");
+  await expect(thumbnail).toHaveAttribute("src","/api/card-images/card_1");
+  await expect.poll(()=>thumbnail.evaluate((image:HTMLImageElement)=>image.complete&&image.naturalWidth>0)).toBe(true);
   await page.getByRole("button",{name:"Filters",exact:true}).click();
   const filterSheet=page.getByRole("dialog",{name:"Opportunity filters"});
   await expect(filterSheet).toBeVisible();
@@ -534,6 +541,8 @@ test("market intelligence is members-only and all four sections work on mobile",
   expect((await screener.boundingBox())!.height).toBe(compactHeight);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("table")).toBeVisible();
+  await expect(page.getByRole("table").getByRole("link",{name:/View card: Mickey Mouse/})).toHaveAttribute("href","/database/card_1");
+  await expect(page.getByRole("table").getByRole("img",{name:"Mickey Mouse – Brave Little Tailor card"})).toBeVisible();
   await page.setViewportSize({width:390,height:844});
   await page.getByRole("button",{name:"Research →"}).click();
   await expect(page.getByRole("heading",{name:"Mickey Mouse – Brave Little Tailor"})).toBeVisible();
