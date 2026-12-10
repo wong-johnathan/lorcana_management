@@ -43,7 +43,8 @@ services:
         condition: service_healthy
       minio:
         condition: service_started
-    command: sh -c "npx prisma migrate deploy && (npm run seed &) && npx tsx src/index.ts"
+    # Seed before starting the scheduled catalog refresh to avoid concurrent writes.
+    command: sh -c "npx prisma migrate deploy && (npm run seed || true) && npx tsx src/index.ts"
 
   minio:
     image: minio/minio:latest

@@ -257,6 +257,17 @@ export async function syncGroupPrices(
         console.error("Fallback backfill failed for group", group.groupId, err);
       }
     }
+    // The completed build is immutable. Newly imported/linked cards can still
+    // receive current prices from its persisted source rows.
+    const missing = await prisma.card.findMany({ where: { tcgPlayerId: { not: null }, prices: { none: {} } }, select: { id: true, tcgPlayerId: true } });
+    if (missing?.length) {
+      const rows = await prisma.tcgcsvPriceSnapshot.findMany({ where: { runId: existingRun.id, productId: { in: [...new Set(missing.flatMap(card => card.tcgPlayerId == null ? [] : [card.tcgPlayerId]))] } } });
+      const prices = pricesByProduct(rows.map(row => ({ productId: row.productId, subTypeName: row.variant, lowPrice: row.lowPrice == null ? null : Number(row.lowPrice), midPrice: row.midPrice == null ? null : Number(row.midPrice), highPrice: row.highPrice == null ? null : Number(row.highPrice), marketPrice: row.marketPrice == null ? null : Number(row.marketPrice) })));
+      for (const card of missing) {
+        const current = (prices.get(card.tcgPlayerId!) ?? []).filter(hasAnyPrice);
+        if (current.length) await prisma.$transaction(tx => replaceCardPrices(tx, card.id, current));
+      }
+    }
     return {
       groups: groups.length,
       matched: 0,

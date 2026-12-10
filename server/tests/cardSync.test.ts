@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync, writeFileSync } from "fs";
+import { readFileSync, writeFileSync, renameSync } from "fs";
 import { join } from "path";
 import {
   fetchAndSaveRemote,
@@ -29,6 +29,8 @@ vi.mock("fs", async (importOriginal) => {
     ...actual,
     readFileSync: vi.fn(actual.readFileSync),
     writeFileSync: vi.fn(actual.writeFileSync),
+    renameSync: vi.fn(),
+    rmSync: vi.fn(),
   };
 });
 
@@ -222,6 +224,13 @@ describe("fetchAndSaveRemote() fetches and persists the remote catalog", () => {
     vi.unstubAllGlobals();
   });
 
+  it("rejects malformed remote data before touching the cache", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, text: async () => '{"cards":[]}' }));
+    mockedWriteFileSync.mockClear();
+    await expect(fetchAndSaveRemote()).rejects.toThrow();
+    expect(mockedWriteFileSync).not.toHaveBeenCalled();
+  });
+
   it("writes the response body and returns parseData(raw) on ok", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -232,8 +241,9 @@ describe("fetchAndSaveRemote() fetches and persists the remote catalog", () => {
 
     const result = await fetchAndSaveRemote();
 
-    expect(fetchMock).toHaveBeenCalledWith(remoteUrl);
-    expect(mockedWriteFileSync).toHaveBeenCalledWith(DATA_PATH, raw, "utf-8");
+    expect(fetchMock).toHaveBeenCalledWith(remoteUrl, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(mockedWriteFileSync).toHaveBeenCalledWith(`${DATA_PATH}.${process.pid}.tmp`, raw, "utf-8");
+    expect(renameSync).toHaveBeenCalledWith(`${DATA_PATH}.${process.pid}.tmp`, DATA_PATH);
     expect(result).toEqual(parseData(raw));
   });
 

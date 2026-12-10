@@ -1,5 +1,5 @@
 import { PrismaClient } from "@prisma/client";
-import { readFileSync, writeFileSync } from "fs";
+import { readFileSync, writeFileSync, renameSync, rmSync } from "fs";
 import { join } from "path";
 
 const prisma = new PrismaClient();
@@ -54,7 +54,18 @@ export type UpsertProgressCallback = (
 ) => void;
 
 export function parseData(raw: string): LorcanaData {
-  return JSON.parse(raw);
+  const data = JSON.parse(raw) as LorcanaData;
+  if (!data || !Array.isArray(data.cards) || !data.cards.length || !data.sets || typeof data.sets !== "object" || Array.isArray(data.sets)) {
+    throw new Error("Invalid LorcanaJSON catalog");
+  }
+  const ids = new Set<number>();
+  for (const card of data.cards) {
+    if (!card || !Number.isSafeInteger(card.id) || card.id <= 0 || ids.has(card.id) || typeof card.name !== "string" || !card.name || typeof card.setCode !== "string" || !data.sets[card.setCode]) {
+      throw new Error("Invalid LorcanaJSON card");
+    }
+    ids.add(card.id);
+  }
+  return data;
 }
 
 export function parseSetNumber(setCode: string): number | null {
@@ -157,7 +168,7 @@ export async function upsertCards(
       await prisma.card.upsert({
         where: { externalId: card.id },
         create: { externalId: card.id, ...cardData },
-        update: cardData,
+        update: { ...cardData, tcgPlayerId: cardData.tcgPlayerId ?? undefined },
       });
       seeded++;
     } catch (err) {
@@ -179,14 +190,20 @@ export async function seedFromLocal(): Promise<UpsertResult> {
 
 export async function fetchAndSaveRemote(): Promise<LorcanaData> {
   const response = await fetch(
-    "https://lorcanajson.org/files/current/en/allCards.json"
+    "https://lorcanajson.org/files/current/en/allCards.json", { signal: AbortSignal.timeout(60_000) }
   );
   if (!response.ok) {
     throw new Error(`Failed to fetch LorcanaJSON: ${response.status}`);
   }
 
   const raw = await response.text();
-  writeFileSync(DATA_PATH, raw, "utf-8");
-
-  return parseData(raw);
+  const data = parseData(raw);
+  const temporary = `${DATA_PATH}.${process.pid}.tmp`;
+  try {
+    writeFileSync(temporary, raw, "utf-8");
+    renameSync(temporary, DATA_PATH);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+  return data;
 }

@@ -115,13 +115,32 @@ async function runPriceGroupSync(groups: TcgcsvGroup[]): Promise<void> {
   }
 }
 
+function syncBusy() {
+  return cardSyncStatus.status === "running" || priceSyncStatus.status === "running";
+}
+
 export async function runPriceSync(): Promise<void> {
-  if (priceSyncStatus.status === "running") return;
+  if (syncBusy()) return;
+  cardSyncStatus = { ...idleStatus(), status: "running", startedAt: new Date().toISOString() };
+  try {
+    await runCardUpsert(await fetchAndSaveRemote());
+  } catch (err) {
+    console.error("Catalog refresh failed; using cached catalog", err);
+    try {
+      const result = await seedFromLocal();
+      cardSyncStatus = { ...cardSyncStatus, status: result.failed ? "error" : "completed", total: result.seeded + result.failed, completed: result.seeded, failed: result.failed };
+    } catch (cacheError) {
+      cardSyncStatus.status = "error";
+      console.error("Cached catalog unavailable; keeping database catalog", cacheError);
+    }
+  }
+  priceSyncStatus = { ...idleStatus(), status: "running", startedAt: new Date().toISOString() };
   let groups: TcgcsvGroup[];
   try {
     groups = await fetchPriceGroups();
   } catch (err) {
     console.error("Price sync fetch error", err);
+    priceSyncStatus.status = "error";
     return;
   }
   await runPriceGroupSync(groups);
@@ -132,16 +151,18 @@ syncRouter.get("/refresh/status", (_req: AuthRequest, res: Response) => {
 });
 
 syncRouter.post("/refresh", async (_req: AuthRequest, res: Response) => {
-  if (cardSyncStatus.status === "running") {
+  if (syncBusy()) {
     res.status(409).json({ error: "Card sync already in progress", ...cardSyncStatus });
     return;
   }
 
   let data: LorcanaData;
+  cardSyncStatus = { ...idleStatus(), status: "running", startedAt: new Date().toISOString() };
   try {
     data = await fetchAndSaveRemote();
   } catch (error) {
     console.error("Card sync fetch error", error);
+    cardSyncStatus.status = "error";
     res.status(500).json({ error: "Failed to fetch card database" });
     return;
   }
@@ -155,6 +176,8 @@ syncRouter.post("/refresh", async (_req: AuthRequest, res: Response) => {
 });
 
 syncRouter.post("/seed", async (_req: AuthRequest, res: Response) => {
+  if (syncBusy()) { res.status(409).json({ error: "Sync already in progress" }); return; }
+  cardSyncStatus = { ...idleStatus(), status: "running" };
   try {
     const result = await seedFromLocal();
     res.json({
@@ -164,6 +187,8 @@ syncRouter.post("/seed", async (_req: AuthRequest, res: Response) => {
   } catch (error) {
     console.error("Seed error", error);
     res.status(500).json({ error: "Failed to seed card database" });
+  } finally {
+    cardSyncStatus = idleStatus();
   }
 });
 
@@ -178,15 +203,17 @@ syncRouter.get("/prices/status", async (_req: AuthRequest, res: Response) => {
 });
 
 syncRouter.post("/prices", async (_req: AuthRequest, res: Response) => {
-  if (priceSyncStatus.status === "running") {
+  if (syncBusy()) {
     res.status(409).json({ error: "Price sync already in progress", ...priceSyncStatus });
     return;
   }
 
   let groups: TcgcsvGroup[];
+  priceSyncStatus = { ...idleStatus(), status: "running", startedAt: new Date().toISOString() };
   try {
     groups = await fetchPriceGroups();
   } catch (error) {
+    priceSyncStatus.status = "error";
     console.error("Price sync fetch error", error);
     res.status(500).json({ error: "Failed to fetch price groups" });
     return;

@@ -141,7 +141,7 @@ describe("server pure helpers", () => {
   });
 
   it("parses LorcanaJSON data and card numbers", () => {
-    expect(parseData('{"cards":[],"sets":{}}')).toEqual({ cards: [], sets: {} });
+    expect(() => parseData('{"cards":[],"sets":{}}')).toThrow();
     expect(() => parseData("not-json")).toThrow();
     expect(parseSetNumber("SET12")).toBe(12);
     expect(parseSetNumber("PROMO")).toBeNull();
@@ -256,6 +256,17 @@ describe("card and price sync services", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith("https://tcgcsv.com/last-updated.txt", { headers: { "User-Agent": "LorcanaInventory/1.0.0" } });
     expect(prismaMock.tcgcsvPriceSnapshot.createMany).not.toHaveBeenCalled();
+  });
+
+  it("hydrates newly linked cards from the completed snapshot without modifying history", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, text: async () => "2026-09-25T20:05:42+0000" });
+    prismaMock.tcgcsvPriceSnapshotRun.findUnique.mockResolvedValueOnce({ id: 12, status: "COMPLETED", rowCount: 99 });
+    prismaMock.card.findMany.mockResolvedValueOnce([{ id: "new-card", tcgPlayerId: 100 }]);
+    prismaMock.tcgcsvPriceSnapshot.findMany.mockResolvedValueOnce([{ productId: 100, variant: "Normal", marketPrice: 4, lowPrice: 1, midPrice: 2, highPrice: 3 }]);
+    await syncGroupPrices([]);
+    expect(prismaMock.cardPrice.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ cardId: "new-card", variant: "Normal", marketPrice: 4 })] });
+    expect(prismaMock.tcgcsvPriceSnapshot.createMany).not.toHaveBeenCalled();
+    expect(prismaMock.tcgcsvPriceSnapshot.deleteMany).not.toHaveBeenCalled();
   });
 
   it("runs the fallback backfill even when the snapshot run is already completed", async () => {
