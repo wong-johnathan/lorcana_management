@@ -54,6 +54,7 @@ export interface MoverControls {
   type: PriceMoverType;
   variant: string;
   rarity: string;
+  set: string;
   field: PriceMoverField;
   minPrevPrice: string;
   minCurrentPrice: string;
@@ -65,6 +66,7 @@ export const MOVER_DEFAULTS: MoverControls = {
   type: "gainers",
   variant: "all",
   rarity: "all",
+  set: "all",
   field: "marketPrice",
   minPrevPrice: "",
   minCurrentPrice: "",
@@ -100,6 +102,7 @@ export function moverControlsFromParams(params: URLSearchParams): MoverControls 
     type: pick(params.get("type"), TYPE_VALUES, MOVER_DEFAULTS.type),
     variant: pick(params.get("variant"), VARIANT_VALUES, MOVER_DEFAULTS.variant),
     rarity: pick(params.get("rarity"), RARITY_VALUES, MOVER_DEFAULTS.rarity),
+    set: params.get("set")?.trim() || MOVER_DEFAULTS.set,
     field: pick(params.get("field"), FIELD_VALUES, MOVER_DEFAULTS.field),
     minPrevPrice: pickMin(params.get("minPrevPrice")),
     minCurrentPrice: pickMin(params.get("minCurrentPrice")),
@@ -113,6 +116,7 @@ export function moverParamsFromControls(controls: MoverControls): URLSearchParam
   if (controls.type !== MOVER_DEFAULTS.type) params.set("type", controls.type);
   if (controls.variant !== MOVER_DEFAULTS.variant) params.set("variant", controls.variant);
   if (controls.rarity !== MOVER_DEFAULTS.rarity) params.set("rarity", controls.rarity);
+  if (controls.set !== MOVER_DEFAULTS.set) params.set("set", controls.set);
   if (controls.field !== MOVER_DEFAULTS.field) params.set("field", controls.field);
   if (controls.minPrevPrice) params.set("minPrevPrice", controls.minPrevPrice);
   if (controls.minCurrentPrice) params.set("minCurrentPrice", controls.minCurrentPrice);

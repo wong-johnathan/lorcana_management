@@ -702,6 +702,23 @@ describe("cards routes", () => {
       });
   });
 
+  it("filters price movers by set before counting and ranking with rarity and limit", async () => {
+    prismaMock.tcgcsvPriceSnapshotRun.findFirst.mockResolvedValueOnce({ id: 2, sourceUpdatedAt: new Date("2026-09-30") });
+    prismaMock.tcgcsvPriceSnapshotRun.findMany.mockResolvedValueOnce([{ id: 1, sourceUpdatedAt: new Date("2026-09-29") }]);
+    prismaMock.tcgcsvPriceSnapshot.findMany
+      .mockResolvedValueOnce([100, 101, 102].map((productId, index) => ({ productId, variant: "Normal", marketPrice: [100, 20, 10][index] })))
+      .mockResolvedValueOnce([100, 101, 102].map(productId => ({ productId, variant: "Normal", marketPrice: 10 })));
+    const catalog = [
+      card({ id: "outside", tcgPlayerId: 100, setName: "Hyperia City", rarity: "Rare" }),
+      card({ id: "inside", tcgPlayerId: 101, setName: "Wilds Unknown", rarity: "Rare" }),
+      card({ id: "unchanged", tcgPlayerId: 102, setName: "Wilds Unknown", rarity: "Rare" }),
+    ];
+    prismaMock.card.findMany.mockImplementationOnce(async ({ where }: any) => catalog.filter(c => (!where.setName || c.setName === where.setName) && (!where.rarity || c.rarity === where.rarity)));
+    const res = await request(app).get("/api/cards/price-movers").query({ set: "Wilds Unknown", rarity: "Rare", limit: 1 }).expect(200);
+    expect(res.body.items.map((item: any) => item.card.id)).toEqual(["inside"]);
+    expect(res.body).toEqual(expect.objectContaining({ set: "Wilds Unknown", comparedCount: 2, movedCount: 1, unchangedCount: 1 }));
+  });
+
   it("filters global price movers by card rarity", async () => {
     const latestRun = { id: 8, sourceUpdatedAt: new Date("2026-09-30T20:05:42Z") };
     const previousRun = { id: 7, sourceUpdatedAt: new Date("2026-09-29T20:05:42Z") };

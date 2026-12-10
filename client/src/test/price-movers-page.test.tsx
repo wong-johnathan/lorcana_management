@@ -4,15 +4,17 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PriceMoversPage from "../pages/PriceMoversPage";
 
-const { priceMoversMock, priceHistoryMock } = vi.hoisted(() => ({
+const { priceMoversMock, priceHistoryMock, filtersMock } = vi.hoisted(() => ({
   priceMoversMock: vi.fn(),
   priceHistoryMock: vi.fn(),
+  filtersMock: vi.fn(),
 }));
 
 vi.mock("../services/api", () => ({
   cards: {
     priceMovers: priceMoversMock,
     priceHistory: priceHistoryMock,
+    filters: filtersMock,
   },
 }));
 
@@ -81,6 +83,8 @@ function renderPage(initialEntry = "/market-movers") {
 
 describe("PriceMoversPage", () => {
   beforeEach(() => {
+    filtersMock.mockReset();
+    filtersMock.mockResolvedValue({ sets: ["Wilds Unknown", "Hyperia City", "Attack of the Vine"] });
     priceMoversMock.mockReset();
     priceMoversMock.mockResolvedValue(response);
     priceHistoryMock.mockReset();
@@ -94,6 +98,22 @@ describe("PriceMoversPage", () => {
       summary: { current: null, previous: null, low: null, high: null, changeAmount: null, changePercent: null },
       emptyReason: "NO_HISTORY",
     });
+  });
+
+  it("loads catalog sets and preserves filters when selecting or clearing a set", async () => {
+    renderPage("/market-movers?rarity=Enchanted");
+    const option = await screen.findByRole("option", { name: "Wilds Unknown" });
+    expect(option).toBeInTheDocument();
+    const select = screen.getByLabelText("Set");
+    expect(select).toHaveValue("all");
+    expect(screen.getByRole("option", { name: "Hyperia City" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Attack of the Vine" })).toBeInTheDocument();
+    await userEvent.selectOptions(select, "Wilds Unknown");
+    await waitFor(() => expect(priceMoversMock).toHaveBeenLastCalledWith(expect.objectContaining({ set: "Wilds Unknown", rarity: "Enchanted" })));
+    expect(new URLSearchParams(screen.getByTestId("location").textContent ?? "").get("set")).toBe("Wilds Unknown");
+    await userEvent.selectOptions(select, "all");
+    await waitFor(() => expect(priceMoversMock).toHaveBeenLastCalledWith(expect.not.objectContaining({ set: expect.anything() })));
+    expect(screen.getByTestId("location")).toHaveTextContent("?rarity=Enchanted");
   });
 
   it("renders phase-one global price movers and reloads when controls change", async () => {
@@ -203,13 +223,14 @@ describe("PriceMoversPage", () => {
   });
 
   it("hydrates the whole view from a shared url", async () => {
-    renderPage("/market-movers?window=7d&type=losers&variant=Holofoil&rarity=Enchanted&field=lowPrice&minPrevPrice=5&minCurrentPrice=7.5&minChangePercent=25");
+    renderPage("/market-movers?window=7d&type=losers&variant=Holofoil&rarity=Enchanted&set=Hyperia+City&field=lowPrice&minPrevPrice=5&minCurrentPrice=7.5&minChangePercent=25");
 
     await waitFor(() => expect(priceMoversMock).toHaveBeenCalledWith({
       window: "7d",
       type: "losers",
       variant: "Holofoil",
       rarity: "Enchanted",
+      set: "Hyperia City",
       field: "lowPrice",
       limit: 50,
       minPrevPrice: "5",
@@ -220,6 +241,7 @@ describe("PriceMoversPage", () => {
     expect(screen.getByLabelText("Window")).toHaveValue("7d");
     expect(screen.getByLabelText("Variant")).toHaveValue("Holofoil");
     expect(screen.getByLabelText("Rarity")).toHaveValue("Enchanted");
+    expect(screen.getByLabelText("Set")).toHaveValue("Hyperia City");
     expect(screen.getByLabelText("Price field")).toHaveValue("lowPrice");
     expect(screen.getByLabelText("Min previous $")).toHaveValue(5);
     expect(screen.getByLabelText("Min current $")).toHaveValue(7.5);

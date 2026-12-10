@@ -68,11 +68,20 @@ function emptyCopy(data: PriceMoversResponse | null): string {
 export default function PriceMoversPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const controls = useMemo(() => moverControlsFromParams(searchParams), [searchParams]);
-  const { windowRange, type, variant, rarity, field, minPrevPrice, minCurrentPrice, minChangePercent } = controls;
+  const { windowRange, type, variant, rarity, set, field, minPrevPrice, minCurrentPrice, minChangePercent } = controls;
+  const [sets, setSets] = useState<string[]>([]);
   const [data, setData] = useState<PriceMoversResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [detailCard, setDetailCard] = useState<Card | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    cardsApi.filters()
+      .then((options) => { if (active) setSets(options.sets); })
+      .catch(() => { /* Keep the default and any bookmarked set usable. */ });
+    return () => { active = false; };
+  }, []);
 
   // The URL owns the control state, so share/reload/back restore the exact view.
   // `replace` keeps rapid input (every keystroke) from flooding browser history.
@@ -89,6 +98,7 @@ export default function PriceMoversPage() {
       type,
       variant,
       rarity,
+      ...(set !== "all" ? { set } : {}),
       field,
       limit: 50,
       ...(minPrevPrice.trim() ? { minPrevPrice: minPrevPrice.trim() } : {}),
@@ -99,7 +109,7 @@ export default function PriceMoversPage() {
       .catch((err) => { if (active) setError(err instanceof Error ? err.message : "Failed to load price movers"); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [windowRange, type, variant, rarity, field, minPrevPrice, minCurrentPrice, minChangePercent]);
+  }, [windowRange, type, variant, rarity, set, field, minPrevPrice, minCurrentPrice, minChangePercent]);
 
   const activeType = useMemo(() => MOVER_TYPES.find((item) => item.value === type) ?? MOVER_TYPES[0], [type]);
   const premiumRaritySelected = PREMIUM_RARITIES.includes(rarity);
@@ -119,7 +129,7 @@ export default function PriceMoversPage() {
       </div>
 
       <section className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-4">
-        <div className="grid gap-3 md:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
           <label className="text-xs text-gray-400">
             Window
             <select value={windowRange} onChange={(event) => updateControls({ windowRange: event.target.value as PriceMoverWindow })} className="mt-1 w-full rounded border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-gray-100">
@@ -136,6 +146,14 @@ export default function PriceMoversPage() {
             Rarity
             <select value={rarity} onChange={(event) => updateControls({ rarity: event.target.value })} className="mt-1 w-full rounded border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-gray-100">
               {RARITIES.map((option) => <option key={option} value={option}>{option === "all" ? "All rarities" : option}</option>)}
+            </select>
+          </label>
+          <label className="text-xs text-gray-400">
+            Set
+            <select value={set} onChange={(event) => updateControls({ set: event.target.value })} className="mt-1 w-full rounded border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-gray-100">
+              <option value="all">All sets</option>
+              {set !== "all" && !sets.includes(set) && <option value={set}>{set}</option>}
+              {sets.map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
           </label>
           <label className="text-xs text-gray-400">

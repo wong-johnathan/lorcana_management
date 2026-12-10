@@ -672,6 +672,10 @@ cardsRouter.get("/price-movers", async (req: Request, res: Response) => {
       ? req.query.rarity.trim()
       : "all";
     const rarityFilter = requestedRarity.toLowerCase() === "all" ? null : requestedRarity;
+    const requestedSet = typeof req.query.set === "string" && req.query.set.trim()
+      ? req.query.set.trim()
+      : "all";
+    const setFilter = requestedSet.toLowerCase() === "all" ? null : requestedSet;
     const filters = toPriceMoverMinFilters(req.query as Record<string, unknown>);
 
     const latestRun = await prisma.tcgcsvPriceSnapshotRun.findFirst({
@@ -688,6 +692,7 @@ cardsRouter.get("/price-movers", async (req: Request, res: Response) => {
         field,
         currency: "USD",
         currentSourceUpdatedAt: null,
+        set: requestedSet,
         previousSourceUpdatedAt: null,
         filters,
         comparedCount: 0,
@@ -730,6 +735,7 @@ cardsRouter.get("/price-movers", async (req: Request, res: Response) => {
         currentSourceUpdatedAt: latestRun.sourceUpdatedAt.toISOString(),
         previousSourceUpdatedAt: null,
         earliestSourceUpdatedAt: earliestRun?.sourceUpdatedAt.toISOString() ?? null,
+        set: requestedSet,
         filters,
         comparedCount: 0,
         unchangedCount: 0,
@@ -792,6 +798,7 @@ cardsRouter.get("/price-movers", async (req: Request, res: Response) => {
       where: {
         tcgPlayerId: { in: productIds },
         ...(rarityFilter ? { rarity: rarityFilter } : {}),
+        ...(setFilter ? { setName: setFilter } : {}),
       },
       include: { prices: true },
     });
@@ -842,6 +849,7 @@ cardsRouter.get("/price-movers", async (req: Request, res: Response) => {
       currency: "USD",
       currentSourceUpdatedAt: latestRun.sourceUpdatedAt.toISOString(),
       previousSourceUpdatedAt: previousRun.sourceUpdatedAt.toISOString(),
+      set: requestedSet,
       filters,
       comparedCount,
       unchangedCount: comparedCount - gainersCount - losersCount,

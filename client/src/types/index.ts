@@ -275,6 +275,7 @@ export interface PriceMoversResponse {
   type: PriceMoverType;
   variant: string;
   rarity: string;
+  set: string;
   field: PriceMoverField;
   currency: "USD";
   currentSourceUpdatedAt: string | null;
