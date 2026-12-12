@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider, useAuth } from "../context/AuthContext";
 import { auth as authApi } from "../services/api";
+import { readToken, sessionStorageKey, storeCredentials, type AuthSession } from "../services/authSession";
 
 vi.mock("../services/api", () => ({
   auth: {
@@ -15,9 +16,16 @@ vi.mock("../services/api", () => ({
   },
 }));
 
-function makeJwt(expSeconds: number) {
-  const payload = btoa(JSON.stringify({ exp: expSeconds }));
+function makeJwt(expSeconds: number, userId?: string) {
+  const payload = btoa(JSON.stringify({ exp: expSeconds, userId }));
   return `header.${payload}.sig`;
+}
+
+function notifyStorage(key: string, newValue = localStorage.getItem(key)) {
+  const event = new StorageEvent("storage", { key, newValue });
+  // The shared test setup replaces localStorage with an in-memory object.
+  Object.defineProperty(event, "storageArea", { value: localStorage });
+  act(() => window.dispatchEvent(event));
 }
 
 function Harness() {
@@ -68,6 +76,56 @@ describe("AuthContext", () => {
     await waitFor(() => expect(screen.getByTestId("loading")).toHaveTextContent("false"));
     expect(screen.getByTestId("user")).toHaveTextContent("none");
     expect(localStorage.getItem("token")).toBeNull();
+  });
+
+  it("does not restore mismatched legacy identity and token records", async () => {
+    const payload = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 60, userId: "bob" }));
+    localStorage.setItem("token", `header.${payload}.fixture`);
+    localStorage.setItem("user", JSON.stringify({ id: "alice", username: "alice" }));
+    render(<AuthProvider><Harness /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("loading")).toHaveTextContent("false"));
+    expect(screen.getByTestId("user")).toHaveTextContent("none");
+  });
+
+  it.each([
+    ["token", "user"],
+    ["user", "token"],
+  ] as const)("rejects legacy login drift when %s changes first", async (first, second) => {
+    const expiry = Math.floor(Date.now() / 1000) + 60;
+    const alice = { token: makeJwt(expiry, "alice"), user: { id: "alice", username: "alice" } };
+    const bob = { token: makeJwt(expiry, "bob"), user: { id: "bob", username: "bob" } };
+    const mirrors = { token: bob.token, user: JSON.stringify(bob.user) };
+    storeCredentials(alice);
+    const canonical = localStorage.getItem(sessionStorageKey);
+    const sessions: (AuthSession | null)[] = [];
+    function SessionProbe() {
+      sessions.push(useAuth().session);
+      return <Harness />;
+    }
+    const view = render(<AuthProvider><SessionProbe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("user")).toHaveTextContent("alice"));
+    const old = sessions.at(-1)!;
+    localStorage.setItem(first, mirrors[first]);
+    expect(readToken()).toBeNull();
+    expect(old.isCurrent()).toBe(false);
+    expect(old.signal.aborted).toBe(false);
+    notifyStorage(first);
+    expect(old.signal.aborted).toBe(true);
+    expect(screen.getByTestId("user")).toHaveTextContent("none");
+
+    localStorage.setItem(second, mirrors[second]);
+    notifyStorage(second);
+    expect(screen.getByTestId("user")).toHaveTextContent("none");
+    expect(localStorage.getItem(sessionStorageKey)).toBe(canonical);
+    view.unmount();
+    render(<AuthProvider><Harness /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("loading")).toHaveTextContent("false"));
+    expect(screen.getByTestId("user")).toHaveTextContent("none");
+
+    storeCredentials(bob);
+    notifyStorage(first, null); // A delayed removal event must not erase Bob's new login.
+    expect(screen.getByTestId("user")).toHaveTextContent("bob");
+    expect(readToken()).toBe(bob.token);
   });
 
   it("logs in, registers, logs out, and reacts to auth:expired", async () => {

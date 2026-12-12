@@ -1,0 +1,107 @@
+import { Router, type Response } from "express";
+import { PrismaClient } from "@prisma/client";
+import { authenticateToken, type AuthRequest } from "../middleware/auth.js";
+
+const db = new PrismaClient();
+export const sellingPricesRouter = Router();
+const rulesSelect = { currencyMode: true, fxRate: true, rules: true } as const;
+const maxRules = 100;
+const maxBulk = 200;
+
+function badRequest(res: Response, error: string) {
+  res.status(400).json({ error });
+}
+
+function numberIn(value: unknown, min: number, max: number): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
+}
+
+function textIn(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.length <= max && value.trim().length > 0;
+}
+
+function parseRule(input: unknown) {
+  if (!input || typeof input !== "object") return null;
+  const { name, rarity, finish, playable, multiplier, minimumSgd } = input as Record<string, unknown>;
+  if (!textIn(name, 80) || !(rarity === null || textIn(rarity, 80)) ||
+      !(finish === null || finish === "normal" || finish === "coldFoil" || finish === "holofoil") ||
+      !(playable === null || typeof playable === "boolean") ||
+      !numberIn(multiplier, 0, 1000) || !numberIn(minimumSgd, 0, 1_000_000)) return null;
+  return { name: name.trim(), rarity: rarity?.trim() ?? null, finish, playable, multiplier, minimumSgd };
+}
+
+sellingPricesRouter.use((_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+});
+sellingPricesRouter.use(authenticateToken, async (req: AuthRequest, res, next) => {
+  const account = await db.user.findUnique({ where: { id: req.user!.userId }, select: { disabledAt: true } });
+  if (!account || account.disabledAt) {
+    res.status(403).json({ error: "Active account required" });
+    return;
+  }
+  next();
+});
+
+sellingPricesRouter.get("/", async (req: AuthRequest, res) => {
+  const userId = req.user!.userId;
+  const [settings, tags] = await Promise.all([
+    db.userSellingPriceSettings.findUnique({ where: { userId }, select: { show: true, ...rulesSelect } }),
+    db.userPlayableCard.findMany({ where: { userId }, select: { cardId: true } }),
+  ]);
+  res.json({ ...(settings ?? { show: false, currencyMode: "direct", fxRate: null, rules: [] }), playableCardIds: tags.map(tag => tag.cardId) });
+});
+
+sellingPricesRouter.put("/visibility", async (req: AuthRequest, res) => {
+  const userId = req.user!.userId;
+  const { show } = req.body ?? {};
+  if (typeof show !== "boolean") return badRequest(res, "Show must be true or false");
+  const settings = await db.userSellingPriceSettings.upsert({
+    where: { userId }, create: { userId, show }, update: { show }, select: { show: true },
+  });
+  res.json({ show: settings.show });
+});
+
+sellingPricesRouter.put("/rules", async (req: AuthRequest, res) => {
+  const userId = req.user!.userId;
+  const { currencyMode, fxRate, rules } = req.body ?? {};
+  if (!((currencyMode === "direct" && fxRate === null) || (currencyMode === "fx" && numberIn(fxRate, 0.000001, 1000)))) {
+    return badRequest(res, "Choose direct pricing or enter an FX rate from 0.000001 to 1000 SGD per USD");
+  }
+  if (!Array.isArray(rules) || rules.length > maxRules) return badRequest(res, `Enter up to ${maxRules} ordered rules`);
+  const parsed = rules.map(parseRule);
+  if (parsed.some(rule => rule === null)) return badRequest(res, "Each rule requires a name, valid filters, multiplier (0–1000), and SGD minimum (0–1,000,000)");
+  // Within the validated range a whole-cent value has a plain decimal representation.
+  if (parsed.some(rule => rule && !/^\d+(?:\.\d{1,2})?$/.test(String(rule.minimumSgd)))) {
+    return badRequest(res, "Each SGD minimum must be in whole cents (e.g. 1.01)");
+  }
+  const data = { currencyMode, fxRate, rules: parsed };
+  const settings = await db.userSellingPriceSettings.upsert({
+    where: { userId }, create: { userId, ...data }, update: data, select: rulesSelect,
+  });
+  res.json({ currencyMode: settings.currencyMode, fxRate: settings.fxRate, rules: settings.rules });
+});
+
+sellingPricesRouter.put("/playable", async (req: AuthRequest, res) => {
+  const userId = req.user!.userId;
+  const { cardIds: rawIds, playable } = req.body ?? {};
+  if (typeof playable !== "boolean" || !Array.isArray(rawIds) || !rawIds.length || rawIds.length > maxBulk ||
+      !rawIds.every((id: unknown) => textIn(id, 100) && id === id.trim())) {
+    return badRequest(res, `Supply 1–${maxBulk} card IDs and a Playable state`);
+  }
+  const cardIds = [...new Set<string>(rawIds)];
+  const cards = await db.card.findMany({ where: { id: { in: cardIds } }, select: { id: true } });
+  const found = new Set(cards.map(card => card.id));
+  if (cardIds.some(id => !found.has(id))) {
+    res.status(404).json({ error: "One or more cards were not found" });
+    return;
+  }
+  if (playable) await db.userPlayableCard.createMany({ data: cardIds.map(cardId => ({ userId, cardId })), skipDuplicates: true });
+  else await db.userPlayableCard.deleteMany({ where: { userId, cardId: { in: cardIds } } });
+  res.json({ cardIds, playable });
+});
+
+sellingPricesRouter.use((err: unknown, _req: AuthRequest, res: Response, _next: unknown) => {
+  console.error("Private selling prices:", err);
+  res.status(500).json({ error: "Selling prices request failed" });
+});

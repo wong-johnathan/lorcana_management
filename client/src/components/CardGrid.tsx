@@ -1,5 +1,5 @@
-import { displayUsd } from "../utils/currency";
-import { useState } from "react";
+import { displayUsd, getDisplayQuote } from "../utils/currency";
+import { useState, type ReactNode } from "react";
 import type { Card, MasterSetPriceField } from "../types";
 import {
   availableInventoryVariants,
@@ -25,6 +25,9 @@ interface CardGridProps {
   onQuantitySet?: (card: Card, variant: InventoryVariant, count: number) => void;
   updatingQuantityKeys?: Set<string>;
   priceContext?: CardGridPriceContext;
+  pricesInUsd?: boolean;
+  hideDefaultMarketBadge?: boolean;
+  renderExtras?: (card: Card) => ReactNode;
   /** Render card.setName in the tile footer (listing picker, REQ-UX-3). */
   showSetName?: boolean;
   /** Total surplus per card (base keep policy) → top-left badge when > 0. */
@@ -177,6 +180,9 @@ export default function CardGrid({
   onQuantitySet,
   updatingQuantityKeys,
   priceContext,
+  pricesInUsd,
+  hideDefaultMarketBadge,
+  renderExtras,
   showSetName,
   surplusByCardId,
   informational = false,
@@ -233,9 +239,12 @@ export default function CardGrid({
                 </div>
               )}
 
-              {marketPrice != null && (
+              {marketPrice != null && (!hideDefaultMarketBadge || priceContext) && (
                 <div className="absolute bottom-1 right-1 bg-emerald-600 text-white text-xs font-bold px-1.5 py-0.5 rounded">
-                  {displayUsd(marketPrice)}
+                  {pricesInUsd ? <>
+                    <span className="block">US${marketPrice.toFixed(2)}</span>
+                    {getDisplayQuote() && <span className="block text-[10px]">{displayUsd(marketPrice)}</span>}
+                  </> : displayUsd(marketPrice)}
                 </div>
               )}
 
@@ -294,6 +303,7 @@ export default function CardGrid({
               </button>
             )}
 
+            {renderExtras?.(card)}
             {ownedQuantities && onQuantityChange && (
               <div className="mt-auto space-y-1 border-t border-gray-800 bg-black/20 p-2">
                 {variants.includes("normal") && (

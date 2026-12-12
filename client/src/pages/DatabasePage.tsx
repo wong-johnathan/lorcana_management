@@ -7,6 +7,7 @@ import type { Card, InventoryEntry, MasterSetPriceField, SyncStatus } from "../t
 import FilterBar from "../components/FilterBar";
 import CardGrid from "../components/CardGrid";
 import CardDetail from "../components/CardDetail";
+import { SellingPriceCard, SellingPriceControls, SellingPriceWorkspace, useSellingPricesVisible } from "../components/sellingPrices/SellingPriceWorkspace";
 import { inventoryError } from "../components/inventory/InventoryChanges";
 import { type InventoryCounts, type InventoryVariant } from "../utils/cardVariants";
 
@@ -46,7 +47,16 @@ function priceStatusLabel(status: string | undefined): string {
 }
 
 export default function DatabasePage() {
-  const { user } = useAuth();
+  const { user, session } = useAuth();
+  return (
+    <SellingPriceWorkspace key={session?.id ?? "guest"} session={session}>
+      <DatabaseContent user={user} />
+    </SellingPriceWorkspace>
+  );
+}
+
+function DatabaseContent({ user }: { user: ReturnType<typeof useAuth>["user"] }) {
+  const showSellingPrices = useSellingPricesVisible();
   const [searchParams, setSearchParams] = useSearchParams();
   const [cardList, setCardList] = useState<Card[]>([]);
   const [filters, setFilters] = useState<Record<string, string>>(() => filtersFromParams(searchParams));
@@ -567,6 +577,7 @@ export default function DatabasePage() {
             )}
           </div>
         )}
+        <SellingPriceControls cards={cardList} />
         <FilterBar
           filters={filters}
           onChange={handleFilterChange}
@@ -601,6 +612,9 @@ export default function DatabasePage() {
             onQuantitySet={user ? (card, variant, count) => handleQuantityChange(card, variant, 1, count) : undefined}
             updatingQuantityKeys={updatingQuantityKeys}
             priceContext={priceContext}
+            pricesInUsd={!!user}
+            hideDefaultMarketBadge={showSellingPrices}
+            renderExtras={user ? card => <SellingPriceCard card={card} /> : undefined}
           />
 
           <div ref={sentinelRef} className="h-1" />
@@ -620,6 +634,8 @@ export default function DatabasePage() {
       {detailCard && (
         <CardDetail
           card={detailCard}
+          pricesInUsd={!!user}
+          priceExtras={user && <SellingPriceCard card={detailCard} detail />}
           onClose={handleCloseDetail}
           onAdd={user ? handleAdd : undefined}
           currentQuantity={

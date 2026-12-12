@@ -5,6 +5,8 @@ export const prismaMock = {
   $queryRaw: vi.fn(),
   marketIntelligenceBulkJob: { findUnique: vi.fn(), upsert: vi.fn(), updateMany: vi.fn() },
   marketIntelligenceReport: { findUnique: vi.fn(), findMany: vi.fn(), upsert: vi.fn(), update: vi.fn() },
+  userSellingPriceSettings: { findUnique: vi.fn(), upsert: vi.fn() },
+  userPlayableCard: { findMany: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn() },
   collectorPlan: { findMany: vi.fn(), upsert: vi.fn() },
   collectorLedger: { findMany: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
   inventoryOperation: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), count: vi.fn() },

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import type { Card } from "../types";
 import {
@@ -18,6 +18,8 @@ interface CardDetailProps {
   onClose: () => void;
   onAdd?: (cardId: string, quantity: number, foilQuantity: number, holofoilQuantity: number) => void;
   currentQuantity?: InventoryCounts;
+  pricesInUsd?: boolean;
+  priceExtras?: ReactNode;
 }
 
 export default function CardDetail({
@@ -25,6 +27,8 @@ export default function CardDetail({
   onClose,
   onAdd,
   currentQuantity,
+  pricesInUsd,
+  priceExtras,
 }: CardDetailProps) {
   const navigate = useNavigate();
   const variants = availableInventoryVariants(card);
@@ -98,7 +102,8 @@ export default function CardDetail({
           </div>
 
           <div className="md:w-1/2 space-y-3">
-            {card.prices.length > 0 && <CardPriceTable prices={card.prices} compact />}
+            {card.prices.length > 0 && <CardPriceTable prices={card.prices} compact pricesInUsd={pricesInUsd} />}
+            {priceExtras}
             <CardPriceHistoryChart cardId={card.id} variants={priceHistoryVariants} />
 
             {/* Market links */}

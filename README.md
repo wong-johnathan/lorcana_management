@@ -6,6 +6,7 @@ A personal card inventory system for **Disney Lorcana TCG** collectors. Track yo
 
 - **📊 Collection Tracking** — Track normal and foil/enchanted quantities separately. Stats dashboard shows unique cards, total count, and per-set completion breakdowns.
 - **🔍 Full Card Database** — Browse every Lorcana card ever released with rich filtering by set, color, rarity, type, character, and ownership status (Owned / Not Owned).
+- **Private Selling Prices** — Signed-in accounts can compare TCGplayer USD market quotes with private SGD suggestions from [their own rules and Playable tags](docs/private-selling-prices.md).
 - **👥 Multi-User** — Each collector gets their own account with JWT auth. Inventories are isolated per user.
 - **📱 Responsive** — Bottom tab navigation on mobile, sidebar on desktop.
 - **🔄 Auto-Synced Data** — Card data sourced from [LorcanaJSON](https://lorcanajson.org/), seeded on startup and refreshable when new sets drop.

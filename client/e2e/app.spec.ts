@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { SellingPriceSettings, SellingRuleSettings } from "../src/utils/sellingPrices";
 
 const card = {
   id: "card_1",
@@ -237,6 +238,176 @@ async function mockApi(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   await mockApi(page);
+});
+
+test("private selling prices preserve the USD quote and persist on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let saved: SellingPriceSettings = { show: false, currencyMode: "direct", fxRate: null, rules: [], playableCardIds: [] };
+  const marketCard = { ...card, prices: [{ ...card.prices[0], marketPrice: 0.35 }] };
+  await page.route("**/api/cards?**", route => route.fulfill({ json: { cards: [marketCard], pagination: { page: 1, limit: 40, total: 1, totalPages: 1 } } }));
+  await page.route("**/api/cards/card_1", route => route.fulfill({ json: marketCard }));
+  await page.route("**/api/selling-prices{,/**}", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    expect(request.headers().authorization).toBe(`Bearer ${validClientToken}`);
+    if (path.endsWith("/selling-prices")) return route.fulfill({ json: saved });
+    if (path.endsWith("/visibility")) {
+      const { show } = request.postDataJSON();
+      saved = { ...saved, show };
+      return route.fulfill({ json: { show } });
+    }
+    const rules: SellingRuleSettings = request.postDataJSON();
+    saved = { ...saved, ...rules };
+    return route.fulfill({ json: rules });
+  });
+  await page.goto("/database");
+  const toggle = page.getByLabel("Show my selling prices");
+  await expect(toggle).toHaveCount(0);
+  await page.addInitScript(token => {
+    localStorage.setItem("token", token);
+    localStorage.setItem("user", JSON.stringify({ id: "user_1", username: "jw" }));
+    localStorage.setItem("collectorRateQuote", JSON.stringify({ currency: "EUR", usdRate: 2, date: new Date().toISOString() }));
+  }, validClientToken);
+  await page.reload();
+  await expect(toggle).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  await expect(page.getByText("US$0.35")).toBeVisible();
+  await expect(page.getByText(/EUR\s*0\.70/)).toBeVisible();
+  await page.getByRole("button", { name: "Edit selling price rules" }).click();
+  await page.getByRole("button", { name: "Load optional preset" }).click();
+  const preview = page.getByRole("region", { name: "Draft price preview" });
+  await expect(preview.getByText("S$0.53")).toBeVisible();
+  const floor = page.getByLabel(/Minimum SGD/).first();
+  await floor.fill("1.005");
+  await expect(page.getByText("Use whole cents (e.g. 1.01).")).toBeVisible();
+  await page.getByRole("button", { name: "Save rules" }).click();
+  await expect(preview.getByText("S$0.53")).toHaveCount(0);
+  expect(saved.rules).toHaveLength(0);
+  await floor.fill("0.50");
+  await page.getByRole("button", { name: "Save rules" }).click();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await expect(page.getByText("US$0.35")).toBeVisible();
+  await expect(page.getByText("S$0.53")).toBeVisible();
+  await expect(page.getByText("Missing market quote")).toHaveCount(2);
+  await page.reload();
+  await expect(toggle).toBeChecked();
+  await expect(page.getByText("S$0.53")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("legacy tab logout revokes the new private workspace live and on reload", async ({ page, context }) => {
+  const legacyTab = await context.newPage();
+  await legacyTab.route("**/legacy-tab", route => route.fulfill({ contentType: "text/html", body: "Legacy tab" }));
+  await legacyTab.goto("/legacy-tab");
+
+  const privateRequests: string[] = [];
+  await page.route("**/api/selling-prices{,/**}", async route => {
+    privateRequests.push(route.request().method());
+    return route.fulfill({ json: { show: true, currencyMode: "direct", fxRate: null, playableCardIds: [], rules: [] } });
+  });
+  const configAuth: (string | undefined)[] = [];
+  await page.route("**/api/auth/config", async route => {
+    configAuth.push(route.request().headers().authorization);
+    return route.fulfill({ json: { registrationEnabled: true, googleClientId: null } });
+  });
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Use password login" }).click();
+  await page.getByLabel("Username").fill("jw");
+  await page.getByLabel("Password", { exact: true }).fill("browser-fixture");
+  await page.getByRole("button", { name: "Sign In", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Logout" }).first()).toBeVisible();
+  await page.goto("/database");
+  const toggle = page.getByLabel("Show my selling prices");
+  await expect(toggle).toBeChecked();
+  expect(configAuth.at(-1)).toBe(`Bearer ${validClientToken}`);
+  expect(await legacyTab.evaluate(() => localStorage.getItem("authSession"))).not.toBeNull();
+
+  const requestCountBeforeLogout = privateRequests.length;
+  // Keep the first removal observable before the second one, as legacy writes are not atomic.
+  await legacyTab.evaluate(() => localStorage.removeItem("token"));
+  await expect(toggle).toHaveCount(0);
+  await legacyTab.evaluate(() => localStorage.removeItem("user"));
+  await Promise.all([page.waitForResponse("**/api/auth/config"), page.reload()]);
+  await expect(page.getByText("Mickey Mouse").first()).toBeVisible();
+  await expect(toggle).toHaveCount(0);
+  expect(configAuth.at(-1)).toBeUndefined();
+  expect(privateRequests).toHaveLength(requestCountBeforeLogout);
+});
+
+test("two tabs never submit a stale selling toggle as the new account", async ({ page, context }) => {
+  const bobTab = await context.newPage();
+  await mockApi(bobTab);
+  const accounts = { alice: { id: "a", username: "alice" }, bob: { id: "b", username: "bob" } };
+  const bobToken = `bob.${validClientToken.split('.')[1]}.test`;
+  for (const [tab, username, token] of [[page, "alice", validClientToken], [bobTab, "bob", bobToken]] as const) {
+    await tab.route("**/api/auth/login", route => route.fulfill({ json: { user: accounts[username], token } }));
+  }
+  const reads: string[] = [];
+  const writes: string[] = [];
+  await page.route("**/api/selling-prices{,/**}", async route => {
+    const request = route.request();
+    const bearer = request.headers().authorization;
+    const actor = bearer === `Bearer ${validClientToken}` ? "alice" : bearer === `Bearer ${bobToken}` ? "bob" : "unknown";
+    expect(actor).not.toBe("unknown");
+    if (request.method() === "PUT") {
+      writes.push(actor);
+      return route.fulfill({ json: { show: request.postDataJSON().show } });
+    }
+    reads.push(actor);
+    return route.fulfill({ json: { show: actor === "alice", currencyMode: "direct", fxRate: null, playableCardIds: [], rules: [
+      { name: `${actor} rule`, rarity: null, finish: null, playable: null, multiplier: 2, minimumSgd: 0 },
+    ] } });
+  });
+  const login = async (tab: Page, username: string) => {
+    await tab.goto("/login");
+    await tab.getByRole("button", { name: "Use password login" }).click();
+    await tab.getByLabel("Username").fill(username);
+    await tab.getByLabel("Password", { exact: true }).fill("browser-fixture");
+    await tab.getByRole("button", { name: "Sign In", exact: true }).click();
+    await expect(tab.getByRole("button", { name: "Logout" }).first()).toBeVisible();
+  };
+  // Hold real Chrome's storage notifications to exercise the gap before React updates.
+  await page.addInitScript(() => {
+    window.addEventListener("storage", event => {
+      if (sessionStorage.getItem("holdStorage")) {
+        event.stopImmediatePropagation();
+        sessionStorage.setItem("receivedStorage", "yes");
+      }
+    }, true);
+  });
+  await login(page, "alice");
+  await page.goto("/database");
+  await expect(page.getByText("alice rule").first()).toBeVisible();
+  await page.getByRole("button", { name: "Edit selling price rules" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("unsaved Alice draft");
+  await page.evaluate(() => sessionStorage.setItem("holdStorage", "yes"));
+  await bobTab.goto("/database");
+  await bobTab.getByRole("button", { name: "Logout" }).first().click();
+  await login(bobTab, "bob");
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("receivedStorage"))).toBe("yes");
+  const toggle = page.getByLabel("Show my selling prices");
+  await expect(toggle).toBeChecked();
+  await page.evaluate(() => (document.querySelector('section[aria-label="Private selling prices"] input[type="checkbox"]') as HTMLInputElement).click());
+  // Same-origin endpoint barriers let a mistakenly sent browser PUT reach the interceptor.
+  await page.evaluate(() => fetch("/api/auth/config"));
+  expect(writes).toEqual([]);
+  expect(new Set(reads)).toEqual(new Set(["alice"]));
+  await page.evaluate(() => {
+    sessionStorage.removeItem("holdStorage");
+    window.dispatchEvent(new StorageEvent("storage", { storageArea: localStorage }));
+  });
+  await expect(toggle).not.toBeChecked();
+  await expect(page.getByRole("form", { name: "Selling price rules" })).toHaveCount(0);
+  await expect(page.getByText("alice rule")).toHaveCount(0);
+  expect(reads.at(-1)).toBe("bob");
+  await page.getByRole("button", { name: "Edit selling price rules" }).click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("bob rule");
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  expect(writes).toEqual(["bob"]);
+  await bobTab.getByRole("button", { name: "Logout" }).first().click();
+  await expect(toggle).toHaveCount(0);
 });
 
 test("private activity stays responsive with a long username and remains absent from public collections", async ({ page }) => {

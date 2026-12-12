@@ -1,0 +1,173 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import DatabasePage from "../pages/DatabasePage";
+import type { SellingPriceSettings } from "../utils/sellingPrices";
+
+const api = vi.hoisted(() => ({
+  user: null as { id: string; username: string } | null,
+  get: vi.fn(), setVisibility: vi.fn(), saveRules: vi.fn(), setPlayable: vi.fn(),
+}));
+vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: api.user, session: api.user ? session : null }) }));
+vi.mock("../components/FilterBar", () => ({ default: () => null }));
+vi.mock("../services/api", () => ({
+  sellingPrices: api,
+  cards: { list: async () => ({ cards: [
+    { id: "one", name: "Mickey", color: "Amber", cardNumber: "1", rarity: "Common", foilTypes: ["None", "Silver"], prices: [{ variant: "Normal", marketPrice: 0.12 }] },
+    { id: "two", name: "Minnie", color: "Amber", cardNumber: "2", rarity: "Common", foilTypes: ["None"], prices: [{ variant: "Normal", marketPrice: 2 }, { variant: "Other Foil", marketPrice: 3 }] },
+  ], pagination: { totalPages: 1 } }) },
+  inventory: { list: async () => [] },
+  sync: { refreshStatus: async () => ({ status: "idle" }), pricesStatus: async () => ({ status: "idle" }) },
+  analysis: {},
+}));
+const account = (id: string) => ({ id, username: id });
+const newSession = (user: ReturnType<typeof account>, id: number) => ({ user, id, token: `fixture-${id}`, signal: new AbortController().signal, isCurrent: () => true });
+let session: ReturnType<typeof newSession>;
+const base: SellingPriceSettings = { show: false, currencyMode: "direct", fxRate: null, rules: [], playableCardIds: [] };
+const toggle = () => screen.getByRole("checkbox", { name: "Show my selling prices" });
+const page = () => <MemoryRouter><DatabasePage /></MemoryRouter>;
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+  api.user = account("alice");
+  session = newSession(api.user, 1);
+  api.get.mockResolvedValue(base);
+  api.setVisibility.mockImplementation(async show => ({ show }));
+  api.saveRules.mockImplementation(async settings => settings);
+  api.setPlayable.mockImplementation(async (cardIds, playable) => ({ cardIds, playable }));
+});
+afterEach(() => vi.unstubAllGlobals());
+
+it("keeps guest browsing unchanged, including not calling private APIs", async () => {
+  api.user = null;
+  render(page());
+  expect(await screen.findByText("$0.12")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Show my selling prices")).not.toBeInTheDocument();
+  expect(api.get).not.toHaveBeenCalled();
+});
+
+it("persists the toggle and never shows another account's previous state", async () => {
+  const user = userEvent.setup();
+  const view = render(page());
+  await screen.findByRole("checkbox", { name: "Show my selling prices" });
+  expect(toggle()).not.toBeChecked();
+  await user.click(toggle());
+  expect(api.setVisibility).toHaveBeenCalledWith(true, session, expect.any(AbortSignal));
+  expect(toggle()).toBeChecked();
+  expect(screen.getByText("US$0.12")).toBeInTheDocument();
+  expect(screen.getByText("Other Foil: US$3.00 (not used for suggestions)")).toBeInTheDocument();
+  expect(screen.getAllByText("No matching rule")).toHaveLength(2);
+  expect(screen.getByText("Missing market quote")).toBeInTheDocument();
+  api.get.mockResolvedValueOnce({ ...base, show: true });
+  view.unmount();
+  const remount = render(page());
+  await screen.findByText("US$0.12");
+  expect(toggle()).toBeChecked();
+  let resolve: (value: SellingPriceSettings) => void = () => {};
+  api.get.mockReturnValueOnce(new Promise(r => { resolve = r; }));
+  api.user = account("bob");
+  session = newSession(api.user, 2);
+  remount.rerender(page());
+  expect(screen.queryByLabelText("Show my selling prices")).not.toBeInTheDocument();
+  expect(screen.queryByText("No matching rule")).not.toBeInTheDocument();
+  await act(async () => resolve(base));
+  expect(toggle()).not.toBeChecked();
+});
+
+it("previews a draft preset, saves edited currency mode and applies explicit bulk tags", async () => {
+  api.get.mockResolvedValue({ ...base, show: true });
+  localStorage.setItem("collectorRateQuote", JSON.stringify({ currency: "EUR", usdRate: 2, date: new Date().toISOString() }));
+  const user = userEvent.setup();
+  render(page());
+  await user.click(await screen.findByRole("button", { name: "Edit selling price rules" }));
+  await user.click(screen.getByRole("button", { name: "Load optional preset" }));
+  const editor = screen.getByRole("form", { name: "Selling price rules" });
+  expect(within(editor).getByText("S$0.50")).toBeInTheDocument();
+  expect(api.saveRules).not.toHaveBeenCalled();
+  await user.selectOptions(within(editor).getByLabelText("Currency mode"), "fx");
+  await user.type(within(editor).getByLabelText("SGD per USD"), "1.25");
+  await user.click(within(editor).getByRole("button", { name: "Save rules" }));
+  expect(api.saveRules).toHaveBeenCalledWith(expect.objectContaining({ currencyMode: "fx", fxRate: 1.25, rules: expect.any(Array) }), session, expect.any(AbortSignal));
+  expect(screen.getByText("US$0.12")).toBeInTheDocument();
+  expect(screen.getByText("S$0.50")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Manage Playable tags" }));
+  await user.click(screen.getByLabelText(/Select Mickey .* for Playable tagging/));
+  await user.click(screen.getByLabelText(/Select Minnie .* for Playable tagging/));
+  expect(screen.getByText("2 selected: Mickey · 1, Minnie · 2")).toBeInTheDocument();
+  expect(api.setPlayable).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Mark selected Playable" }));
+  expect(api.setPlayable).toHaveBeenCalledWith(["one", "two"], true, session, expect.any(AbortSignal));
+  expect(screen.getByText("S$3.50")).toBeInTheDocument();
+  expect(screen.getAllByText("Playable common")).toHaveLength(2);
+  await user.click(screen.getByLabelText(/Select Minnie .* for Playable tagging/));
+  await user.click(screen.getByRole("button", { name: "Remove selected tags" }));
+  expect(api.setPlayable).toHaveBeenLastCalledWith(["two"], false, session, expect.any(AbortSignal));
+  expect(screen.queryByText("S$3.50")).not.toBeInTheDocument();
+});
+
+it("reorders and edits draft rules without changing the live grid until save", async () => {
+  const general = { name: "General", rarity: null, finish: null, playable: null, multiplier: 3, minimumSgd: 0 };
+  const common = { ...general, name: "Common only", rarity: "Common", multiplier: 4 };
+  api.get.mockResolvedValue({ ...base, show: true, rules: [general, common] });
+  const user = userEvent.setup();
+  render(page());
+  expect(await screen.findByText("S$0.36")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Edit selling price rules" }));
+  const editor = within(screen.getByRole("form", { name: "Selling price rules" }));
+  await user.click(editor.getByRole("button", { name: "Move rule 2 up" }));
+  const first = within(editor.getByRole("group", { name: "Rule 1" }));
+  await user.clear(first.getByLabelText("Name"));
+  await user.type(first.getByLabelText("Name"), "First match");
+  expect(editor.getByText("S$0.48")).toBeInTheDocument();
+  expect(screen.getByText("S$0.36")).toBeInTheDocument();
+  await user.click(editor.getByRole("button", { name: "Save rules" }));
+  expect(api.saveRules).toHaveBeenCalledWith({ currencyMode: "direct", fxRate: null, rules: [{ ...common, name: "First match" }, general] }, session, expect.any(AbortSignal));
+  expect(screen.getByText("S$0.48")).toBeInTheDocument();
+  expect(screen.queryByText("S$0.36")).not.toBeInTheDocument();
+});
+
+it("clears private state and cancels a pending write when the same account gets a new session", async () => {
+  api.get.mockResolvedValueOnce({ ...base, show: true });
+  let resolve!: (value: { show: boolean }) => void;
+  api.setVisibility.mockReturnValueOnce(new Promise(r => { resolve = r; }));
+  const user = userEvent.setup();
+  const view = render(page());
+  await user.click(await screen.findByRole("button", { name: "Edit selling price rules" }));
+  await user.click(screen.getByRole("button", { name: "Load optional preset" }));
+  await user.click(toggle());
+  session = newSession(api.user!, 2);
+  view.rerender(page());
+  expect(screen.queryByRole("form", { name: "Selling price rules" })).not.toBeInTheDocument();
+  expect(api.setVisibility.mock.calls[0][2].aborted).toBe(true);
+  await act(async () => resolve({ show: true }));
+  await screen.findByRole("checkbox", { name: "Show my selling prices" });
+  expect(toggle()).not.toBeChecked();
+});
+
+it("rejects a fractional floor in the editor and renders a half-up preview", async () => {
+  const user = userEvent.setup();
+  render(page());
+  await user.click(await screen.findByRole("button", { name: "Edit selling price rules" }));
+  await user.click(screen.getByRole("button", { name: "Add rule" }));
+  const editor = screen.getByRole("form", { name: "Selling price rules" });
+  fireEvent.change(within(editor).getByLabelText("Name"), { target: { value: "Test floor" } });
+  fireEvent.change(within(editor).getByLabelText("Multiplier"), { target: { value: "4.375" } });
+  expect(within(editor).getByText("S$0.53")).toBeInTheDocument();
+  fireEvent.change(within(editor).getByLabelText("Minimum SGD"), { target: { value: "1.005" } });
+  fireEvent.submit(editor);
+  expect(within(editor).getByRole("alert")).toHaveTextContent(/whole cents/i);
+  expect(api.saveRules).not.toHaveBeenCalled();
+  expect(within(editor).queryByText("S$1.00")).not.toBeInTheDocument();
+  fireEvent.change(within(editor).getByLabelText(/Minimum SGD/), { target: { value: "1.010" } });
+  await act(async () => { fireEvent.submit(editor); });
+  expect(api.saveRules.mock.calls[0][0].rules[0].minimumSgd).toBe(1.01);
+});
+
+it("keeps the preferred currency as a secondary quote while selling prices are off", async () => {
+  localStorage.setItem("collectorRateQuote", JSON.stringify({ currency: "EUR", usdRate: 2, date: new Date().toISOString() }));
+  render(page());
+  expect(await screen.findByText("US$0.12")).toBeInTheDocument();
+  expect(screen.getByText(/EUR\s*0\.24/)).toBeInTheDocument();
+  expect(screen.queryByText("Suggested SGD")).not.toBeInTheDocument();
+});
