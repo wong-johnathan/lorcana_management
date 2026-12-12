@@ -4,14 +4,17 @@ import {
   useState,
   useEffect,
   useCallback,
+  useRef,
   type ReactNode,
 } from "react";
 import type { User } from "../types";
 import { auth as authApi } from "../services/api";
+import { readCredentials, readSessionRecord, sessionStorageKey, storeCredentials, type AuthSession } from "../services/authSession";
 
 interface AuthContextType {
   user: User | null;
   token: string | null;
+  session: AuthSession | null;
   login: (username: string, password: string) => Promise<void>;
   register: (username: string, password: string) => Promise<void>;
   loginWithGoogle: (credential: string) => Promise<void>;
@@ -25,46 +28,70 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
-function isTokenExpired(token: string): boolean {
+function tokenClaims(token: string): { exp?: number; userId?: string } | null {
   try {
-    const payload = JSON.parse(atob(token.split(".")[1]));
-    return payload.exp * 1000 < Date.now();
+    return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
   } catch {
-    return true;
+    return null;
   }
 }
 
+function isTokenExpired(claims: ReturnType<typeof tokenClaims>): boolean {
+  return typeof claims?.exp !== "number" || claims.exp * 1000 <= Date.now();
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const current = useRef<{ record: string; controller: AbortController } | null>(null);
+  const generation = useRef(0);
   const [isLoading, setIsLoading] = useState(true);
   const [registrationEnabled, setRegistrationEnabled] = useState(true);
   const [googleClientId, setGoogleClientId] = useState<string | null>(null);
 
-  useEffect(() => {
-    const savedToken = localStorage.getItem("token");
-    const savedUser = localStorage.getItem("user");
-    if (savedToken && savedUser && !isTokenExpired(savedToken)) {
-      setToken(savedToken);
-      setUser(JSON.parse(savedUser));
-    } else {
-      localStorage.removeItem("token");
-      localStorage.removeItem("user");
-    }
-    setIsLoading(false);
+  const syncSession = useCallback((validateToken: boolean) => {
+    const record = readSessionRecord();
+    if (current.current?.record === record) return;
+    current.current?.controller.abort();
+    const controller = new AbortController();
+    current.current = { record, controller };
+    const credentials = readCredentials(record);
+    const claims = credentials && tokenClaims(credentials.token);
+    // A legacy split record can be inconsistent during a write by an old tab.
+    const valid = credentials && (!claims?.userId || claims.userId === credentials.user.id) &&
+      (!validateToken || !isTokenExpired(claims));
+    setSession(valid ? {
+      ...credentials, id: ++generation.current, signal: controller.signal,
+      isCurrent: () => !controller.signal.aborted && readSessionRecord() === record,
+    } : null);
   }, []);
 
-  // Auto-logout when token expires during a session
   useEffect(() => {
-    const handleExpired = () => {
-      localStorage.removeItem("token");
-      localStorage.removeItem("user");
-      setToken(null);
-      setUser(null);
+    const handleStorage = (event: StorageEvent) => {
+      // The notification may arrive after later writes. Read current storage,
+      // not the event payload, and let the record check reject partial writes.
+      if (event.storageArea === localStorage && (event.key === null || event.key === sessionStorageKey ||
+          event.key === "token" || event.key === "user")) {
+        syncSession(true);
+      }
     };
+    const handleExpired = (event: Event) => {
+      const record = (event as CustomEvent<string>).detail;
+      if (record && record !== readSessionRecord()) return;
+      storeCredentials(null);
+      syncSession(false);
+    };
+    window.addEventListener("storage", handleStorage);
     window.addEventListener("auth:expired", handleExpired);
-    return () => window.removeEventListener("auth:expired", handleExpired);
-  }, []);
+    const initialRecord = readSessionRecord();
+    const initial = readCredentials(initialRecord);
+    if (initial && isTokenExpired(tokenClaims(initial.token)) && readSessionRecord() === initialRecord) storeCredentials(null);
+    syncSession(true);
+    setIsLoading(false);
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("auth:expired", handleExpired);
+    };
+  }, [syncSession]);
 
   useEffect(() => {
     authApi
@@ -80,11 +107,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const persistSession = useCallback((authResult: { token: string; user: User }) => {
-    localStorage.setItem("token", authResult.token);
-    localStorage.setItem("user", JSON.stringify(authResult.user));
-    setToken(authResult.token);
-    setUser(authResult.user);
-  }, []);
+    storeCredentials(authResult);
+    syncSession(false);
+  }, [syncSession]);
 
   const login = useCallback(async (username: string, password: string) => {
     const res = await authApi.login(username, password);
@@ -102,20 +127,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [persistSession]);
 
   const linkGoogleAccount = useCallback(async (credential: string) => {
+    const record = readSessionRecord();
     const res = await authApi.linkGoogle(credential);
-    persistSession(res);
+    if (readSessionRecord() === record) persistSession(res);
   }, [persistSession]);
 
   const clearSession = useCallback(() => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    setToken(null);
-    setUser(null);
-  }, []);
+    storeCredentials(null);
+    syncSession(false);
+  }, [syncSession]);
 
   const deleteAccount = useCallback(async (confirmUsername: string, confirmText: string) => {
+    const record = readSessionRecord();
     await authApi.deleteAccount(confirmUsername, confirmText);
-    clearSession();
+    if (readSessionRecord() === record) clearSession();
   }, [clearSession]);
 
   const logout = useCallback(() => {
@@ -124,7 +149,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, token, login, register, loginWithGoogle, linkGoogleAccount, deleteAccount, logout, isLoading, registrationEnabled, googleClientId }}
+      value={{ user: session?.user ?? null, token: session?.token ?? null, session, login, register, loginWithGoogle, linkGoogleAccount, deleteAccount, logout, isLoading, registrationEnabled, googleClientId }}
     >
       {children}
     </AuthContext.Provider>

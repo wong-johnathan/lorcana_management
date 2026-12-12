@@ -44,6 +44,7 @@ model Card {
   analysis                CardAnalysis?
   prices                  CardPrice[]
   retentionOverrides      CardRetentionOverride[]
+  playableTags            UserPlayableCard[]
   marketplaceListings     MarketplaceListing[]
   marketplaceTransactions MarketplaceTransaction[]
 
@@ -80,6 +81,8 @@ model User {
   collectorPlans         CollectorPlan[]
   collectorLedger        CollectorLedger[]
   inventoryEntries       InventoryEntry[]
+  sellingPriceSettings   UserSellingPriceSettings?
+  playableTags           UserPlayableCard[]
   profile                UserProfile?
   inventoryPolicy        UserInventoryPolicy?
   cardRetentionOverrides CardRetentionOverride[]
@@ -95,6 +98,25 @@ model User {
   referencesReceived     UserReference[]          @relation("RefSubject")
   reports                MarketplaceReport[]
   enquiryMessages        EnquiryMessage[]
+}
+
+model UserSellingPriceSettings {
+  userId       String  @id
+  user         User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  show         Boolean @default(false)
+  currencyMode String  @default("direct")
+  fxRate       Float?
+  rules        Json    @default("[]")
+}
+
+model UserPlayableCard {
+  userId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cardId String
+  card   Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+
+  @@id([userId, cardId])
+  @@index([cardId])
 }
 
 model UserInventoryPolicy {

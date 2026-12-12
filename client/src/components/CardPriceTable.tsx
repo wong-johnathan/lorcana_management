@@ -5,13 +5,12 @@ import { formatTimeAgo } from "../utils/format";
 interface CardPriceTableProps {
   prices: CardPrice[];
   compact?: boolean;
+  pricesInUsd?: boolean;
 }
 
-function fmt(value: number | null): string {
-  return value != null ? displayUsd(value) : "—";
-}
-
-export default function CardPriceTable({ prices, compact }: CardPriceTableProps) {
+export default function CardPriceTable({ prices, compact, pricesInUsd }: CardPriceTableProps) {
+  const fmt = (value: number | null) => value == null ? "—" : displayUsd(value);
+  const displayQuote = getDisplayQuote();
   if (prices.length === 0) return null;
 
   const sorted = [...prices].sort((a, b) =>
@@ -36,14 +35,19 @@ export default function CardPriceTable({ prices, compact }: CardPriceTableProps)
             <tr key={p.variant} className="border-b border-gray-800 last:border-0">
               <td className={`${cellPad} text-gray-300`}>{p.variant}</td>
               <td className={`${cellPad} text-right text-gray-500`}>{fmt(p.lowPrice)}</td>
-              <td className={`${cellPad} text-right font-semibold text-emerald-400`}>{fmt(p.marketPrice)}</td>
+              <td className={`${cellPad} text-right font-semibold text-emerald-400`}>
+                {pricesInUsd && p.marketPrice != null ? <>
+                  <span className="block">US${p.marketPrice.toFixed(2)}</span>
+                  {displayQuote && <span className="block text-[10px]">{fmt(p.marketPrice)}</span>}
+                </> : fmt(p.marketPrice)}
+              </td>
               <td className={`${cellPad} text-right text-gray-500`}>{fmt(p.highPrice)}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <div className={`${cellPad} text-[10px] text-gray-600 border-t border-gray-700/50`}>
-        Updated {formatTimeAgo(sorted[0].updatedAt)}{getDisplayQuote() && " · Converted from USD using Frankfurter (" + getDisplayQuote()!.date + ")"}
+        Updated {formatTimeAgo(sorted[0].updatedAt)}{displayQuote && ` · Display conversion from USD using Frankfurter (${displayQuote.date})`}
       </div>
     </div>
   );

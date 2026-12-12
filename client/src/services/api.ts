@@ -54,6 +54,9 @@ import type {
   InventoryOperation, InventoryBulkAction, InventoryPreview, InventoryPreviewCommit,
 } from "../types/inventoryHistory";
 
+import type { SellingPriceSettings, SellingRuleSettings } from "../utils/sellingPrices";
+import { readSessionRecord, readToken, type AuthSession } from "./authSession";
+
 const API_BASE = "/api";
 
 function inventoryQuery(params: object): string {
@@ -62,27 +65,34 @@ function inventoryQuery(params: object): string {
     .map(([key, value]) => [key, String(value)])).toString();
 }
 
-function getToken(): string | null {
-  return localStorage.getItem("token");
-}
-
 async function request<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  session?: AuthSession,
 ): Promise<T> {
-  const token = getToken();
+  const ensureCurrent = () => {
+    if (options.signal?.aborted || (session && !session.isCurrent())) {
+      throw new DOMException("Session changed or request cancelled", "AbortError");
+    }
+  };
+  const record = readSessionRecord();
+  ensureCurrent();
+  const token = session?.token ?? readToken(record);
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...((options.headers as Record<string, string>) || {}),
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const signal = session && options.signal ? AbortSignal.any([session.signal, options.signal]) : session?.signal ?? options.signal;
+  const res = await fetch(`${API_BASE}${path}`, { ...options, signal, headers });
+  ensureCurrent();
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    if (res.status === 401 && body.error === "Invalid or expired token") {
-      window.dispatchEvent(new CustomEvent("auth:expired"));
+    ensureCurrent();
+    if (res.status === 401 && body.error === "Invalid or expired token" && record === readSessionRecord()) {
+      window.dispatchEvent(new CustomEvent("auth:expired", { detail: record }));
     }
     const error = new Error(body.error || `Request failed: ${res.status}`) as Error & { status?: number; body?: unknown };
     error.status = res.status;
@@ -91,7 +101,9 @@ async function request<T>(
   }
 
   if (res.status === 204) return undefined as T;
-  return res.json();
+  const body = await res.json();
+  ensureCurrent();
+  return body;
 }
 
 export const auth = {
@@ -121,6 +133,19 @@ export const auth = {
       body: JSON.stringify({ confirmUsername, confirmText }),
     }),
   config: () => request<AuthConfig>("/auth/config"),
+};
+
+export const sellingPrices = {
+  get: (signal: AbortSignal, session: AuthSession) => request<SellingPriceSettings>("/selling-prices", { signal, cache: "no-store" }, session),
+  setVisibility: (show: boolean, session: AuthSession, signal: AbortSignal) => request<{ show: boolean }>("/selling-prices/visibility", {
+    method: "PUT", body: JSON.stringify({ show }), signal,
+  }, session),
+  saveRules: (settings: SellingRuleSettings, session: AuthSession, signal: AbortSignal) => request<SellingRuleSettings>("/selling-prices/rules", {
+    method: "PUT", body: JSON.stringify(settings), signal,
+  }, session),
+  setPlayable: (cardIds: string[], playable: boolean, session: AuthSession, signal: AbortSignal) => request<{ cardIds: string[]; playable: boolean }>("/selling-prices/playable", {
+    method: "PUT", body: JSON.stringify({ cardIds, playable }), signal,
+  }, session),
 };
 
 export const cards = {

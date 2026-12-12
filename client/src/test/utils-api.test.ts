@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { availableInventoryVariants, isInventoryVariantAvailable, totalInventoryCount } from "../utils/cardVariants";
 import { formatTimeAgo } from "../utils/format";
-import { auth, cards, inventory, sync, settings, publicCollection, analysis, profile as profileApi } from "../services/api";
+import { auth, cards, inventory, sync, settings, publicCollection, analysis, sellingPrices, profile as profileApi } from "../services/api";
+import { readSessionRecord, storeCredentials } from "../services/authSession";
 
 describe("client utility helpers", () => {
   it("derives inventory variants from foilTypes and totals quantities", () => {
@@ -67,6 +68,26 @@ describe("API client wrapper", () => {
     expect(error.message).toBe("Insufficient quantity");
     expect(error.status).toBe(409);
     expect(error.body).toEqual({ error: "Insufficient quantity", entryId: "entry_1" });
+  });
+
+  it("discards an old pricing response even if the storage notification has not arrived", async () => {
+    const credentials = { token: "alice-fixture", user: { id: "a", username: "alice" } };
+    storeCredentials(credentials);
+    const record = readSessionRecord();
+    const controller = new AbortController();
+    const session = { ...credentials, id: 1, signal: controller.signal, isCurrent: () => readSessionRecord() === record };
+    let resolve!: (value: { show: boolean }) => void;
+    const parse = vi.fn(() => new Promise(r => { resolve = r; }));
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: parse });
+    const pending = sellingPrices.get(controller.signal, session);
+    await Promise.resolve();
+    expect(parse).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer alice-fixture");
+    storeCredentials({ token: "bob-fixture", user: { id: "b", username: "bob" } });
+    resolve({ show: true });
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    await expect(sellingPrices.setVisibility(false, session, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
 
