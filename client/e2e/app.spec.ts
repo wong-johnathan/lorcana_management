@@ -233,7 +233,7 @@ test.beforeEach(async ({ page }) => {
 
 test("private selling prices preserve the USD quote and persist on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  let saved: SellingPriceSettings = { show: false, currencyMode: "direct", fxRate: null, rules: [], playableCardIds: [] };
+  let saved: SellingPriceSettings = { show: false, currencyMode: "direct", fxRate: null, rules: [], playableFamilyCount: 0, playableCardIds: [] };
   const marketCard = { ...card, prices: [{ ...card.prices[0], marketPrice: 0.35 }] };
   await page.route("**/api/cards?**", route => route.fulfill({ json: { cards: [marketCard], pagination: { page: 1, limit: 40, total: 1, totalPages: 1 } } }));
   await page.route("**/api/cards/card_1", route => route.fulfill({ json: marketCard }));
@@ -316,7 +316,7 @@ test("legacy tab logout revokes the new private workspace live and on reload", a
   const privateRequests: string[] = [];
   await page.route("**/api/selling-prices{,/**}", async route => {
     privateRequests.push(route.request().method());
-    return route.fulfill({ json: { show: true, currencyMode: "direct", fxRate: null, playableCardIds: [], rules: [] } });
+    return route.fulfill({ json: { show: true, currencyMode: "direct", fxRate: null, playableFamilyCount: 0, playableCardIds: [], rules: [] } });
   });
   const configAuth: (string | undefined)[] = [];
   await page.route("**/api/auth/config", async route => {
@@ -367,7 +367,7 @@ test("two tabs never submit a stale selling toggle as the new account", async ({
       return route.fulfill({ json: { show: request.postDataJSON().show } });
     }
     reads.push(actor);
-    return route.fulfill({ json: { show: actor === "alice", currencyMode: "direct", fxRate: null, playableCardIds: [], rules: [
+    return route.fulfill({ json: { show: actor === "alice", currencyMode: "direct", fxRate: null, playableFamilyCount: 0, playableCardIds: [], rules: [
       { rarity: null, playable: null, multiplier: actor === "alice" ? 2 : 3, minimumSgd: 0 },
     ] } });
   });
@@ -751,4 +751,60 @@ test("market intelligence is members-only and all four sections work on mobile",
   await expect(page.getByText("Cancelled",{exact:true})).toBeVisible();
   const operatorWidth=await page.evaluate(()=>({content:document.documentElement.scrollWidth,viewport:innerWidth}));
   expect(operatorWidth.content).toBeLessThanOrEqual(operatorWidth.viewport);
+});
+
+test("stars whole families with prices hidden and clears only after confirmation on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(token => {
+    localStorage.setItem("token", token);
+    localStorage.setItem("user", JSON.stringify({ id: "user_1", username: "jw" }));
+  }, validClientToken);
+  const promo = { ...card, id: "promo", setName: "Promo", cardNumber: "P1" };
+  const other = { ...card, id: "other", subtitle: "True Friend" };
+  let starred = false;
+  let clears = 0;
+  const summary = () => ({ playableFamilyCount: starred ? 1 : 0, playableCardIds: starred ? [card.id, promo.id] : [] });
+  await page.route("**/api/selling-prices", route => route.fulfill({ json: {
+    show: false, currencyMode: "direct", fxRate: null, rules: [], ...summary(),
+  } }));
+  await page.route("**/api/selling-prices/playable", route => {
+    if (route.request().method() === "DELETE") {
+      starred = false;
+      clears++;
+    } else {
+      starred = route.request().postDataJSON().playable;
+    }
+    return route.fulfill({ json: summary() });
+  });
+  await page.route("**/api/cards?**", route => {
+    const filter = new URL(route.request().url()).searchParams.get("playable");
+    const cards = [card, promo, other].filter(c => !filter || summary().playableCardIds.includes(c.id) === (filter === "yes"));
+    return route.fulfill({ json: { cards, pagination: { page: 1, total: cards.length, totalPages: 1, limit: 40 } } });
+  });
+  await page.goto("/database");
+  const star = page.getByRole("button", { name: /Star all printings of Mickey Mouse — Brave Little Tailor · The First Chapter/ });
+  const filter = page.getByLabel("Playability");
+  await star.click();
+  await expect(page.getByText(/1 Playable · 2 printings/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Unstar all/ })).toHaveCount(2);
+  await expect(page).toHaveURL(/\/database$/);
+  await page.reload();
+  await filter.selectOption("no");
+  await expect(page.getByText("Brave Little Tailor", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("True Friend", { exact: true }).first()).toBeVisible();
+  await filter.selectOption("yes");
+  await page.getByRole("button", { name: /^Unstar all.*Promo/ }).click();
+  await expect(page.getByText("No cards match your Playable filter.")).toBeVisible();
+  await filter.selectOption("");
+  await star.click();
+  const clear = page.getByRole("button", { name: "Clear all Playables" });
+  await clear.click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(clears).toBe(0);
+  await clear.click();
+  await page.getByRole("button", { name: "Clear all stars" }).click();
+  await expect(clear).toBeDisabled();
+  await expect(page.getByText(/0 Playables · 0 printings/)).toBeVisible();
+  expect(clears).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

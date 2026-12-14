@@ -16,7 +16,8 @@ export type SellingRuleSettings = {
   fxRate: number | null;
   rules: SellingRule[];
 };
-export type SellingPriceSettings = SellingRuleSettings & { show: boolean; playableCardIds: string[] };
+export type PlayableSummary = { playableCardIds: string[]; playableFamilyCount: number };
+export type SellingPriceSettings = SellingRuleSettings & PlayableSummary & { show: boolean };
 
 const finishQuotes = { normal: ["normal"], coldFoil: ["cold foil", "foil"], holofoil: ["holofoil"] } as const;
 

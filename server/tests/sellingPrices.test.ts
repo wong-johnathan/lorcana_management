@@ -8,7 +8,7 @@ const app = createApp();
 const path = "/api/selling-prices";
 const rule = { name: "Common floor", rarity: "Common", finish: null, playable: null, multiplier: 1, minimumSgd: 0.5 };
 const rules = { currencyMode: "direct", currencyCode: null, fxRate: null, rules: [rule] };
-const call = (method: "get" | "put", suffix = "", userId = "alice") =>
+const call = (method: "get" | "put" | "delete", suffix = "", userId = "alice") =>
   request(app)[method](path + suffix).set("Authorization", `Bearer ${signToken({ userId, username: userId })}`);
 
 beforeEach(() => {
@@ -38,13 +38,14 @@ it("defaults to off without installing rules and isolates reads and writes by JW
     state.set(where.userId, state.has(where.userId) ? { ...state.get(where.userId), ...update } : { show: false, currencyMode: "direct", currencyCode: null, fxRate: null, rules: [], ...create });
     return state.get(where.userId);
   });
-  db.userPlayableCard.findMany.mockImplementation(async ({ where }) => where.userId === "alice" ? [{ cardId: "one" }] : []);
+  db.userPlayableCard.findMany.mockImplementation(async ({ where }) => where.userId === "alice" ? [{ card: { playableFamily: "family" } }] : []);
+  db.card.findMany.mockResolvedValue([{id: "one"}]);
   const initial = await call("get", "?userId=alice", "bob").expect("Cache-Control", "private, no-store").expect(200);
-  expect(initial.body).toEqual({ show: false, currencyMode: "direct", currencyCode: null, fxRate: null, rules: [], playableCardIds: [] });
+  expect(initial.body).toEqual({ show: false, currencyMode: "direct", currencyCode: null, fxRate: null, rules: [], playableFamilyCount: 0, playableCardIds: [] });
   await call("put", "/rules").send({ ...rules, userId: "bob", show: true }).expect(200, rules);
   expect((await call("get").expect(200)).body).toMatchObject({ show: false, rules: [rule] });
   await call("put", "/visibility").send({ show: true, userId: "bob", rules: [] }).expect(200, { show: true });
-  expect((await call("get").expect(200)).body).toEqual({ show: true, ...rules, playableCardIds: ["one"] });
+  expect((await call("get").expect(200)).body).toEqual({ show: true, ...rules, playableFamilyCount: 1, playableCardIds: ["one"] });
   expect((await call("get", "?userId=alice", "bob").expect(200)).body).toEqual(initial.body);
 });
 
@@ -73,15 +74,52 @@ it("rejects fractional cents before saving a floor and accepts exact cents", asy
   }
 });
 
-it("adds and removes only the caller's explicit bulk Playable tags", async () => {
-  db.card.findMany.mockResolvedValue([{ id: "one" }, { id: "two" }]);
-  await call("put", "/playable").send({ userId: "bob", cardIds: ["one", "one", "two"], playable: true }).expect(200, { cardIds: ["one", "two"], playable: true });
-  expect(db.userPlayableCard.createMany).toHaveBeenCalledWith({ data: [{ userId: "alice", cardId: "one" }, { userId: "alice", cardId: "two" }], skipDuplicates: true });
-  await call("put", "/playable", "bob").send({ userId: "alice", cardIds: ["one"], playable: false }).expect(200);
-  expect(db.userPlayableCard.deleteMany).toHaveBeenCalledWith({ where: { userId: "bob", cardId: { in: ["one"] } } });
+it("expands a legacy star to newly synced variants and deduplicates families", async () => {
+  const tag = { card: { playableFamily: "mickey" } };
+  db.userPlayableCard.findMany.mockResolvedValue([tag, tag]);
+  db.card.findMany.mockResolvedValueOnce([{ id: "base" }, { id: "promo" }])
+    .mockResolvedValueOnce([{ id: "base" }, { id: "promo" }, { id: "reprint" }]);
+  expect((await call("get")).body).toMatchObject({ playableFamilyCount: 1, playableCardIds: ["base", "promo"] });
+  expect((await call("get")).body.playableCardIds).toContain("reprint");
+  expect(db.card.findMany).toHaveBeenCalledWith({ where: { playableFamily: { in: ["mickey"] } }, select: { id: true } });
+});
+
+it("stars one printing and unstars all family members for the authenticated owner", async () => {
+  const cards = [{ id: "one", playableFamily: "family" }, { id: "two", playableFamily: "family" }];
+  db.card.findMany.mockResolvedValueOnce([cards[0]]).mockResolvedValueOnce(cards)
+    .mockResolvedValueOnce([cards[1]]).mockResolvedValueOnce([cards[0]]);
+  db.userPlayableCard.findMany.mockResolvedValueOnce([{ card: cards[0] }]);
+  const result = await call("put", "/playable").send({ userId: "bob", cardIds: ["one", "one"], playable: true }).expect(200);
+  expect(result.body).toMatchObject({ playableCardIds: ["one", "two"], playableFamilyCount: 1 });
+  expect(db.userPlayableCard.createMany).toHaveBeenCalledWith({ data: [{ userId: "alice", cardId: "one" }], skipDuplicates: true });
+  await call("put", "/playable").send({ cardIds: ["two"], playable: false }).expect(200);
+  expect(db.userPlayableCard.deleteMany).toHaveBeenCalledWith({ where: { userId: "alice", card: { playableFamily: { in: ["family"] } } } });
   await call("put", "/playable").send({ cardIds: ["one", "missing"], playable: true }).expect(404);
   await call("put", "/playable").send({ cardIds: [], playable: false }).expect(400);
   expect(db.userPlayableCard.createMany).toHaveBeenCalledTimes(1);
+});
+
+it("clears only the current account's stars", async () => {
+  await request(app).delete(path + "/playable").expect(401);
+  await call("delete", "/playable").send({ userId: "bob" }).expect(200, { playableCardIds: [], playableFamilyCount: 0 });
+  expect(db.userPlayableCard.deleteMany).toHaveBeenCalledWith({ where: { userId: "alice" } });
+  expect(db.userSellingPriceSettings.upsert).not.toHaveBeenCalled();
+  expect(db.inventoryEntry.deleteMany).not.toHaveBeenCalled();
+});
+
+it("applies the signed-in user's family filter before counting and paging cards", async () => {
+  await request(app).get("/api/cards?playable=yes").expect(401);
+  db.userPlayableCard.findMany.mockResolvedValue([{ card: { playableFamily: "family" } }]);
+  db.card.findMany.mockResolvedValue([]);
+  db.card.count.mockResolvedValue(0);
+  for (const [playable, key] of [["yes", "in"], ["no", "notIn"]]) {
+    await request(app).get("/api/cards").query({ playable, rarity: "Rare", page: 2 })
+      .set("Authorization", "Bearer " + signToken({ userId: "alice", username: "a" }))
+      .expect("Cache-Control", "private, no-store").expect(200);
+    const where = { playableFamily: { [key]: ["family"] }, rarity: { in: ["Rare"] } };
+    expect(db.card.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 40, where }));
+    expect(db.card.count).toHaveBeenLastCalledWith({ where });
+  }
 });
 
 it("saves ordered rules without a name or finish in a custom currency", async () => {

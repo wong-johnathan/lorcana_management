@@ -1,3 +1,4 @@
+import { catalogFamilies } from "./playableFamilies.js";
 import { PrismaClient } from "@prisma/client";
 import { readFileSync, writeFileSync, renameSync, rmSync } from "fs";
 import { join } from "path";
@@ -10,6 +11,14 @@ interface LorcanaAbility {
 }
 
 export interface LorcanaCard {
+  baseId?: number;
+  reprintOfId?: number;
+  enchantedId?: number;
+  epicId?: number;
+  iconicId?: number;
+  reprintedAsIds?: number[];
+  variantIds?: number[];
+  promoIds?: number[];
   id: number;
   name: string;
   version?: string;
@@ -130,6 +139,7 @@ export async function upsertCards(
   onProgress?: UpsertProgressCallback
 ): Promise<UpsertResult> {
   const { cards, sets: setMap } = data;
+  const families = catalogFamilies(cards);
   let seeded = 0;
   let failed = 0;
   const linkedIds = cards.flatMap(card => card.externalLinks?.tcgPlayerId ? [card.externalLinks.tcgPlayerId] : []);
@@ -147,7 +157,7 @@ export async function upsertCards(
     }
 
     try {
-      const cardData = toCardData(card, setMap);
+      const cardData = { ...toCardData(card, setMap), playableFamily: families.get(card.id)! };
       // Only check supplemental matches for catalog records with a linked
       // product. If a canonical row already exists, do not merge or delete
       // either printing automatically.

@@ -1,3 +1,4 @@
+import { starredFamilies } from "../services/playableFamilies.js";
 import { Router, Request, Response } from "express";
 import { PrismaClient } from "@prisma/client";
 import jwt from "jsonwebtoken";
@@ -162,6 +163,17 @@ cardsRouter.get("/", async (req: Request, res: Response) => {
           ? { prices: { some: condition } }
           : { NOT: { prices: { some: condition } } }
       );
+    }
+
+    const { playable } = req.query;
+    if (playable === "yes" || playable === "no") {
+      res.set("Cache-Control", "private, no-store");
+      const userId = getUserIdFromRequest(req);
+      if (!userId) { res.status(401).json({ error: "Authentication required" }); return; }
+      const user = await prisma.user.findUnique({ where: { id: userId }, select: { disabledAt: true } });
+      if (!user || user.disabledAt) { res.status(403).json({ error: "Active account required" }); return; }
+      const families = await starredFamilies(prisma, userId);
+      where.playableFamily = playable === "yes" ? { in: families } : { notIn: families };
     }
 
     if (ownership && typeof ownership === "string") {

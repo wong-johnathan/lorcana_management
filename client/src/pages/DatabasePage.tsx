@@ -7,7 +7,7 @@ import type { Card, InventoryEntry, MasterSetPriceField, SyncStatus } from "../t
 import FilterBar from "../components/FilterBar";
 import CardGrid from "../components/CardGrid";
 import CardDetail from "../components/CardDetail";
-import { SellingPriceCard, SellingPriceControls, SellingPriceWorkspace, useSellingPricesVisible } from "../components/sellingPrices/SellingPriceWorkspace";
+import { SellingPriceCard, SellingPriceControls, SellingPriceWorkspace, usePlayableFilter, useSellingPricesVisible } from "../components/sellingPrices/SellingPriceWorkspace";
 import { inventoryError } from "../components/inventory/InventoryChanges";
 import { type InventoryCounts, type InventoryVariant } from "../utils/cardVariants";
 
@@ -57,6 +57,9 @@ export default function DatabasePage() {
 
 function DatabaseContent({ user }: { user: ReturnType<typeof useAuth>["user"] }) {
   const showSellingPrices = useSellingPricesVisible();
+  const { filter: playable, membership } = usePlayableFilter();
+  const { session } = useAuth();
+  const listRequest = useRef(0);
   const [searchParams, setSearchParams] = useSearchParams();
   const [cardList, setCardList] = useState<Card[]>([]);
   const [filters, setFilters] = useState<Record<string, string>>(() => filtersFromParams(searchParams));
@@ -115,6 +118,7 @@ function DatabaseContent({ user }: { user: ReturnType<typeof useAuth>["user"] })
   }, [user]);
 
   const loadCards = useCallback(async (pageNum: number, append: boolean) => {
+    const request = ++listRequest.current;
     if (append) {
       setLoadingMore(true);
     } else {
@@ -127,16 +131,22 @@ function DatabaseContent({ user }: { user: ReturnType<typeof useAuth>["user"] })
         limit: "40",
       };
 
-      const res = await cardsApi.list(params);
+      if (playable) params.playable = playable;
+      const res = await cardsApi.list(params, playable && session ? session : undefined);
+      if (request !== listRequest.current) return;
       setCardList((prev) => append ? [...prev, ...res.cards] : res.cards);
       setTotalPages(res.pagination.totalPages);
     } catch (err) {
+      if (request !== listRequest.current) return;
+      if (!append) setCardList([]);
       console.error("Failed to load cards:", err);
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (request === listRequest.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
-  }, [filters]);
+  }, [filters, playable, membership, session]);
 
   useEffect(() => {
     loadInventory();
@@ -603,6 +613,7 @@ function DatabaseContent({ user }: { user: ReturnType<typeof useAuth>["user"] })
         <div className="text-center text-gray-500 py-12">Loading cards...</div>
       ) : (
         <>
+          {playable && !cardList.length && <p className="py-10 text-center text-gray-400">No cards match your Playable filter.</p>}
           <CardGrid
             cards={cardList}
             onSelect={handleSelectCard}

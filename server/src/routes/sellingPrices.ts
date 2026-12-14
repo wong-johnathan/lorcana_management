@@ -1,3 +1,4 @@
+import { playableSummary } from "../services/playableFamilies.js";
 import { Router, type Response } from "express";
 import { PrismaClient } from "@prisma/client";
 import { authenticateToken, type AuthRequest } from "../middleware/auth.js";
@@ -46,11 +47,11 @@ sellingPricesRouter.use(authenticateToken, async (req: AuthRequest, res, next) =
 
 sellingPricesRouter.get("/", async (req: AuthRequest, res) => {
   const userId = req.user!.userId;
-  const [settings, tags] = await Promise.all([
+  const [settings, summary] = await Promise.all([
     db.userSellingPriceSettings.findUnique({ where: { userId }, select: { show: true, ...rulesSelect } }),
-    db.userPlayableCard.findMany({ where: { userId }, select: { cardId: true } }),
+    playableSummary(db, userId),
   ]);
-  res.json({ ...(settings ?? { show: false, currencyMode: "direct", currencyCode: null, fxRate: null, rules: [] }), playableCardIds: tags.map(tag => tag.cardId) });
+  res.json({ ...(settings ?? { show: false, currencyMode: "direct", currencyCode: null, fxRate: null, rules: [] }), ...summary });
 });
 
 sellingPricesRouter.put("/visibility", async (req: AuthRequest, res) => {
@@ -101,15 +102,35 @@ sellingPricesRouter.put("/playable", async (req: AuthRequest, res) => {
     return badRequest(res, `Supply 1–${maxBulk} card IDs and a Playable state`);
   }
   const cardIds = [...new Set<string>(rawIds)];
-  const cards = await db.card.findMany({ where: { id: { in: cardIds } }, select: { id: true } });
-  const found = new Set(cards.map(card => card.id));
-  if (cardIds.some(id => !found.has(id))) {
+  const summary = await db.$transaction(async tx => {
+    // Serialize toggles and clears for this account, including across tabs.
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+    const cards = await tx.card.findMany({
+      where: { id: { in: cardIds } }, select: { id: true, playableFamily: true },
+    });
+    if (cards.length !== cardIds.length) return null;
+    if (playable) {
+      await tx.userPlayableCard.createMany({ data: cardIds.map(cardId => ({ userId, cardId })), skipDuplicates: true });
+    } else {
+      const families = cards.map(card => card.playableFamily);
+      await tx.userPlayableCard.deleteMany({ where: { userId, card: { playableFamily: { in: families } } } });
+    }
+    return playableSummary(tx, userId);
+  });
+  if (!summary) {
     res.status(404).json({ error: "One or more cards were not found" });
     return;
   }
-  if (playable) await db.userPlayableCard.createMany({ data: cardIds.map(cardId => ({ userId, cardId })), skipDuplicates: true });
-  else await db.userPlayableCard.deleteMany({ where: { userId, cardId: { in: cardIds } } });
-  res.json({ cardIds, playable });
+  res.json({ cardIds, playable, ...summary });
+});
+
+sellingPricesRouter.delete("/playable", async (req: AuthRequest, res) => {
+  const userId = req.user!.userId;
+  await db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+    await tx.userPlayableCard.deleteMany({ where: { userId } });
+  });
+  res.json({ playableCardIds: [], playableFamilyCount: 0 });
 });
 
 sellingPricesRouter.use((err: unknown, _req: AuthRequest, res: Response, _next: unknown) => {
