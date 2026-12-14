@@ -268,7 +268,10 @@ test("private selling prices preserve the USD quote and persist on mobile", asyn
   await page.getByRole("button", { name: "Load optional preset" }).click();
   const preview = page.getByRole("region", { name: "Draft price preview" });
   await expect(preview.getByText("S$0.53")).toBeVisible();
-  const floor = page.getByLabel(/Minimum SGD/).first();
+  const modal = page.getByRole("dialog", { name: "Selling price rules" });
+  await expect(modal).toBeVisible();
+  expect(await modal.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const floor = page.getByLabel(/Minimum cost/).first();
   await floor.fill("1.005");
   await expect(page.getByText("Use whole cents (e.g. 1.01).")).toBeVisible();
   await page.getByRole("button", { name: "Save rules" }).click();
@@ -285,6 +288,24 @@ test("private selling prices preserve the USD quote and persist on mobile", asyn
   await expect(toggle).toBeChecked();
   await expect(page.getByText("S$0.53")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole("button", { name: "Edit selling price rules" }).click();
+  await modal.getByLabel("Currency mode").selectOption("custom");
+  await modal.getByLabel("Currency code").fill("myr");
+  await modal.getByLabel("Conversion rate").fill("4.5");
+  await expect(preview.getByText("MYR 2.36")).toBeVisible();
+  expect(await modal.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await modal.getByRole("button", { name: "Save rules" }).click();
+  await expect(modal).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("MYR 2.36", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit selling price rules" }).click();
+  await expect(modal.getByLabel("Currency code")).toHaveValue("MYR");
+  await expect(modal.getByLabel("Minimum MYR").first()).toBeVisible();
+  await expect(modal.getByLabel("Conversion rate")).toHaveValue("4.5");
+  await page.keyboard.press("Escape");
+  await page.getByText("Mickey Mouse").first().click();
+  await expect(page.getByRole("heading", { name: "Mickey Mouse" })).toBeVisible();
+  await expect(page.getByText("MYR 2.36", { exact: true })).toHaveCount(2);
 });
 
 test("legacy tab logout revokes the new private workspace live and on reload", async ({ page, context }) => {
@@ -347,7 +368,7 @@ test("two tabs never submit a stale selling toggle as the new account", async ({
     }
     reads.push(actor);
     return route.fulfill({ json: { show: actor === "alice", currencyMode: "direct", fxRate: null, playableCardIds: [], rules: [
-      { name: `${actor} rule`, rarity: null, finish: null, playable: null, multiplier: 2, minimumSgd: 0 },
+      { rarity: null, playable: null, multiplier: actor === "alice" ? 2 : 3, minimumSgd: 0 },
     ] } });
   });
   const login = async (tab: Page, username: string) => {
@@ -369,9 +390,9 @@ test("two tabs never submit a stale selling toggle as the new account", async ({
   });
   await login(page, "alice");
   await page.goto("/database");
-  await expect(page.getByText("alice rule").first()).toBeVisible();
+  await expect(page.getByText("S$8.00").first()).toBeVisible();
   await page.getByRole("button", { name: "Edit selling price rules" }).click();
-  await page.getByLabel("Name", { exact: true }).fill("unsaved Alice draft");
+  await page.getByLabel("Multiplier").fill("5");
   await page.evaluate(() => sessionStorage.setItem("holdStorage", "yes"));
   await bobTab.goto("/database");
   await bobTab.getByRole("button", { name: "Logout" }).first().click();
@@ -390,10 +411,12 @@ test("two tabs never submit a stale selling toggle as the new account", async ({
   });
   await expect(toggle).not.toBeChecked();
   await expect(page.getByRole("form", { name: "Selling price rules" })).toHaveCount(0);
-  await expect(page.getByText("alice rule")).toHaveCount(0);
+  await expect(page.getByText("S$8.00")).toHaveCount(0);
   expect(reads.at(-1)).toBe("bob");
   await page.getByRole("button", { name: "Edit selling price rules" }).click();
-  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("bob rule");
+  await expect(page.getByLabel("Multiplier")).toHaveValue("3");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await toggle.click();
   await expect(toggle).toBeChecked();
   expect(writes).toEqual(["bob"]);

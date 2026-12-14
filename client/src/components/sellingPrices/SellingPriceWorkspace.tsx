@@ -101,7 +101,11 @@ function useWorkspaceState(session: AuthSession | null) {
     });
   }
 
-  return { settings, editorOpen, setEditorOpen, tagging, selected, busy, error, notice, playableIds,
+  return { settings, editorOpen, setEditorOpen: (open: boolean) => {
+    setError("");
+    setNotice("");
+    setEditorOpen(open);
+  }, tagging, selected, busy, error, notice, playableIds,
     retryLoad: () => { setError(""); setRetry(n => n + 1); }, setVisibility, saveRules, toggleTagging, selectCard, setPlayable };
 }
 
@@ -121,7 +125,7 @@ export function SellingPriceControls({ cards }: { cards: Card[] }) {
   const { settings, busy, error, notice, tagging, selected, editorOpen, playableIds } = state;
   return (
     <section aria-label="Private selling prices" className="my-3 rounded-lg border border-gray-800 p-2">
-      {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+      {error && !editorOpen && <p role="alert" className="text-sm text-red-300">{error}</p>}
       {notice && <p role="status" className="text-sm text-emerald-300">{notice}</p>}
       {!settings ? (
         error ? <button className={sellingButtonClass} type="button" onClick={state.retryLoad}>Retry selling prices</button> : <p className="text-xs text-gray-400">Loading private selling price settings…</p>
@@ -131,7 +135,7 @@ export function SellingPriceControls({ cards }: { cards: Card[] }) {
             <label className="flex items-center gap-2 px-2 text-sm">
               <input type="checkbox" checked={settings.show} disabled={busy} onChange={event => void state.setVisibility(event.target.checked)} />Show my selling prices
             </label>
-            <button className={sellingButtonClass} type="button" disabled={busy} aria-expanded={editorOpen} onClick={() => state.setEditorOpen(!editorOpen)}>Edit selling price rules</button>
+            <button className={sellingButtonClass} type="button" disabled={busy} aria-haspopup="dialog" onClick={() => state.setEditorOpen(true)}>Edit selling price rules</button>
             <button className={sellingButtonClass} type="button" disabled={busy} aria-expanded={tagging} onClick={state.toggleTagging}>{tagging ? "Exit Playable selection" : "Manage Playable tags"}</button>
           </div>
           {tagging && <div className="mt-3 space-y-2 border-t border-gray-800 pt-2 text-sm">
@@ -142,7 +146,7 @@ export function SellingPriceControls({ cards }: { cards: Card[] }) {
               <button className={sellingButtonClass} type="button" disabled={busy || !selected.size} onClick={() => void state.setPlayable([...selected.keys()], false)}>Remove selected tags</button>
             </div>
           </div>}
-          {editorOpen && <SellingPriceRuleEditor settings={settings} playableIds={playableIds} cards={cards} saving={busy} onSave={state.saveRules} onCancel={() => state.setEditorOpen(false)} />}
+          {editorOpen && <SellingPriceRuleEditor saveError={error} settings={settings} playableIds={playableIds} cards={cards} saving={busy} onSave={state.saveRules} onCancel={() => state.setEditorOpen(false)} />}
         </>
       )}
     </section>

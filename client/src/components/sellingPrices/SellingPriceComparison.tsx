@@ -2,6 +2,8 @@ import type { Card } from "../../types";
 import { SELLING_FINISHES, sellingPriceRows, type SellingRuleSettings } from "../../utils/sellingPrices";
 
 export function SellingPriceComparison({ card, settings, playable }: { card: Card; settings: SellingRuleSettings; playable: boolean }) {
+  const code = settings.currencyMode === "custom" ? settings.currencyCode : "SGD";
+  const prefix = code === "SGD" ? "S$" : `${code} `;
   const rows = sellingPriceRows(card, settings, playable);
   const sourceVariants = new Set(rows.map(row => row.sourceVariant));
   return (
@@ -14,9 +16,8 @@ export function SellingPriceComparison({ card, settings, playable }: { card: Car
             <div><span className="block text-gray-400">TCGplayer market</span>
               <span className="text-emerald-300">{row.marketUsd === null ? "—" : `US$${row.marketUsd.toFixed(2)}`}</span>
             </div>
-            <div><span className="block text-gray-400">Suggested SGD</span>
-              <span className="text-amber-300">{row.invalidMinimum ? "Rule minimum must be in whole cents" : row.suggestedSgd === null ? (row.marketUsd === null ? "Missing market quote" : "No matching rule") : `S$${row.suggestedSgd}`}</span>
-              {row.ruleName && <span className="block break-words text-gray-400">{row.ruleName}</span>}
+            <div><span className="block text-gray-400">Suggested {code}</span>
+              <span className="break-words text-amber-300">{row.invalidMinimum ? "Rule minimum must be in whole cents" : row.suggestedPrice === null ? (row.marketUsd === null ? "Missing market quote" : "No matching rule") : `${prefix}${row.suggestedPrice}`}</span>
             </div>
           </div>
         </div>

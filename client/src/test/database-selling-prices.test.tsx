@@ -29,6 +29,8 @@ const toggle = () => screen.getByRole("checkbox", { name: "Show my selling price
 const page = () => <MemoryRouter><DatabasePage /></MemoryRouter>;
 beforeEach(() => {
   vi.resetAllMocks();
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
   vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
   api.user = account("alice");
   session = newSession(api.user, 1);
@@ -99,7 +101,7 @@ it("previews a draft preset, saves edited currency mode and applies explicit bul
   await user.click(screen.getByRole("button", { name: "Mark selected Playable" }));
   expect(api.setPlayable).toHaveBeenCalledWith(["one", "two"], true, session, expect.any(AbortSignal));
   expect(screen.getByText("S$3.50")).toBeInTheDocument();
-  expect(screen.getAllByText("Playable common")).toHaveLength(2);
+  expect(screen.queryByText("Playable common")).not.toBeInTheDocument();
   await user.click(screen.getByLabelText(/Select Minnie .* for Playable tagging/));
   await user.click(screen.getByRole("button", { name: "Remove selected tags" }));
   expect(api.setPlayable).toHaveBeenLastCalledWith(["two"], false, session, expect.any(AbortSignal));
@@ -117,12 +119,13 @@ it("reorders and edits draft rules without changing the live grid until save", a
   const editor = within(screen.getByRole("form", { name: "Selling price rules" }));
   await user.click(editor.getByRole("button", { name: "Move rule 2 up" }));
   const first = within(editor.getByRole("group", { name: "Rule 1" }));
-  await user.clear(first.getByLabelText("Name"));
-  await user.type(first.getByLabelText("Name"), "First match");
+  expect(first.queryByLabelText("Name")).not.toBeInTheDocument();
+  expect(first.queryByLabelText("Finish")).not.toBeInTheDocument();
+  expect(first.getByLabelText("Rarity")).toHaveValue("Common");
   expect(editor.getByText("S$0.48")).toBeInTheDocument();
   expect(screen.getByText("S$0.36")).toBeInTheDocument();
   await user.click(editor.getByRole("button", { name: "Save rules" }));
-  expect(api.saveRules).toHaveBeenCalledWith({ currencyMode: "direct", fxRate: null, rules: [{ ...common, name: "First match" }, general] }, session, expect.any(AbortSignal));
+  expect(api.saveRules).toHaveBeenCalledWith({ currencyMode: "direct", currencyCode: null, fxRate: null, rules: [{ rarity: "Common", playable: null, multiplier: 4, minimumSgd: 0 }, { rarity: null, playable: null, multiplier: 3, minimumSgd: 0 }] }, session, expect.any(AbortSignal));
   expect(screen.getByText("S$0.48")).toBeInTheDocument();
   expect(screen.queryByText("S$0.36")).not.toBeInTheDocument();
 });
@@ -151,15 +154,14 @@ it("rejects a fractional floor in the editor and renders a half-up preview", asy
   await user.click(await screen.findByRole("button", { name: "Edit selling price rules" }));
   await user.click(screen.getByRole("button", { name: "Add rule" }));
   const editor = screen.getByRole("form", { name: "Selling price rules" });
-  fireEvent.change(within(editor).getByLabelText("Name"), { target: { value: "Test floor" } });
   fireEvent.change(within(editor).getByLabelText("Multiplier"), { target: { value: "4.375" } });
   expect(within(editor).getByText("S$0.53")).toBeInTheDocument();
-  fireEvent.change(within(editor).getByLabelText("Minimum SGD"), { target: { value: "1.005" } });
+  fireEvent.change(within(editor).getByLabelText("Minimum cost"), { target: { value: "1.005" } });
   fireEvent.submit(editor);
   expect(within(editor).getByRole("alert")).toHaveTextContent(/whole cents/i);
   expect(api.saveRules).not.toHaveBeenCalled();
   expect(within(editor).queryByText("S$1.00")).not.toBeInTheDocument();
-  fireEvent.change(within(editor).getByLabelText(/Minimum SGD/), { target: { value: "1.010" } });
+  fireEvent.change(within(editor).getByLabelText(/Minimum cost/), { target: { value: "1.010" } });
   await act(async () => { fireEvent.submit(editor); });
   expect(api.saveRules.mock.calls[0][0].rules[0].minimumSgd).toBe(1.01);
 });
@@ -170,4 +172,51 @@ it("keeps the preferred currency as a secondary quote while selling prices are o
   expect(await screen.findByText("US$0.12")).toBeInTheDocument();
   expect(screen.getByText(/EUR\s*0\.24/)).toBeInTheDocument();
   expect(screen.queryByText("Suggested SGD")).not.toBeInTheDocument();
+});
+
+it("keeps failed edits in the modal, then saves a converted suggestion", async () => {
+  api.get.mockResolvedValue({ ...base, show: true });
+  api.saveRules.mockRejectedValueOnce(new Error("Please retry"));
+  const user = userEvent.setup();
+  render(page());
+  await user.click(await screen.findByRole("button", { name: "Edit selling price rules" }));
+  const modal = within(screen.getByRole("dialog", { name: "Selling price rules" }));
+  await user.click(modal.getByText("Add rule"));
+  await user.selectOptions(modal.getByLabelText("Currency mode"), "custom");
+  const minimum = modal.getByLabelText("Minimum cost");
+  await user.type(modal.getByLabelText("Currency code"), "my");
+  expect(minimum).toHaveAccessibleName("Minimum cost");
+  await user.type(modal.getByLabelText("Currency code"), "r");
+  expect(minimum).toHaveAccessibleName("Minimum MYR");
+  await user.selectOptions(modal.getByLabelText("Currency mode"), "direct");
+  expect(minimum).toHaveAccessibleName("Minimum cost");
+  await user.selectOptions(modal.getByLabelText("Currency mode"), "custom");
+  expect(minimum).toHaveAccessibleName("Minimum MYR");
+  await user.click(modal.getByText("Save rules"));
+  expect(api.saveRules).not.toHaveBeenCalled();
+  await user.type(modal.getByLabelText("Conversion rate"), "4.5");
+  expect(modal.getByText("MYR 0.54")).toBeVisible();
+  await user.click(modal.getByText("Save rules"));
+  expect(modal.getByRole("alert")).toHaveTextContent("Please retry");
+  await user.click(modal.getByText("Save rules"));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByText("MYR 0.54")).toBeVisible();
+  expect(screen.getByText("US$0.12")).toBeVisible();
+  expect(api.saveRules.mock.calls[1][0]).toMatchObject({currencyMode:"custom", currencyCode:"MYR", fxRate:4.5});
+});
+
+it("keeps legacy finish pricing intact when the draft is cancelled", async () => {
+  api.get.mockResolvedValue({ ...base, show: true, rules: [
+    { name: "Old foil rule", rarity: null, finish: "coldFoil", playable: null, multiplier: 2, minimumSgd: 0 },
+  ] });
+  const user = userEvent.setup();
+  render(page());
+  await user.click(await screen.findByRole("button", { name: "Edit selling price rules" }));
+  const modal = within(screen.getByRole("dialog"));
+  expect(modal.getByText(/previously finish-specific rules/)).toBeVisible();
+  expect(modal.getByText("S$0.24")).toBeVisible();
+  await user.click(modal.getByText("Cancel"));
+  expect(api.saveRules).not.toHaveBeenCalled();
+  expect(screen.queryByText("S$0.24")).not.toBeInTheDocument();
+  expect(screen.queryByText("Old foil rule")).not.toBeInTheDocument();
 });
