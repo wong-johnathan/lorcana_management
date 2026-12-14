@@ -75,7 +75,7 @@ export default function BulkInventoryPreview({ action, onClose, onCommitted }: {
         <p className="text-sm">Copies to remove: <InventoryCounts counts={preview.removedCounts} /></p>
         <InventoryChanges before={preview.beforeTotals} after={preview.afterTotals} />
         <p className="text-xs text-gray-400">Expires: {new Date(preview.expiresAt).toLocaleString()}</p>
-        {!preview.canExecute && <p role="alert" className="text-amber-300">{preview.blockedReason || "This action is blocked by current inventory commitments."}</p>}
+        {!preview.canExecute && <p role="alert" className="text-amber-300">{preview.blockedReason || "This action cannot be applied to the current inventory."}</p>}
         {expired && <p role="alert" className="text-amber-300">Preview expired. Refresh and review before confirming.</p>}
         <InventoryItems items={preview.items} />
         <InventoryPager pagination={preview.pagination} onPage={loadPage} disabled={busy} label="Preview cards" />

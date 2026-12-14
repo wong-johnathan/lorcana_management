@@ -5,7 +5,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import CardGrid from "../components/CardGrid";
 import CardDetail from "../components/CardDetail";
 import CardPriceTable from "../components/CardPriceTable";
-import MarketplaceLink from "../components/MarketplaceLink";
+import ExternalShopLink from "../components/ExternalShopLink";
 import InventoryTabs from "../components/inventory/InventoryTabs";
 import CollectionStatsPanel from "../components/inventory/CollectionStatsPanel";
 import InventoryCollectionView, {
@@ -400,7 +400,7 @@ describe("presentational components", () => {
     const user = userEvent.setup();
     const card = makeCard();
     const onQuantitySet = vi.fn();
-    render(<CardGrid cards={[card]} ownedQuantities={new Map([[card.id, {
+    render(<CardGrid onSelect={vi.fn()} cards={[card]} ownedQuantities={new Map([[card.id, {
       quantity: 2, foilQuantity: 3, holofoilQuantity: 4,
     }]])} onQuantityChange={vi.fn()} onQuantitySet={onQuantitySet} />);
     const input = screen.getByRole("textbox", { name: "Normal quantity" });
@@ -478,9 +478,9 @@ describe("presentational components", () => {
   });
 
   it("renders external card-shop links as links or unavailable buttons", () => {
-    const { rerender } = render(<MarketplaceLink href="https://example.com" label="Shop" colorClass="tone" />);
+    const { rerender } = render(<ExternalShopLink href="https://example.com" label="Shop" colorClass="tone" />);
     expect(screen.getByRole("link", { name: "Shop" })).toHaveAttribute("href", "https://example.com");
-    rerender(<MarketplaceLink href={null} label="Shop" colorClass="tone" />);
+    rerender(<ExternalShopLink href={null} label="Shop" colorClass="tone" />);
     expect(screen.getByRole("button", { name: /shop unavailable/i })).toBeDisabled();
   });
 

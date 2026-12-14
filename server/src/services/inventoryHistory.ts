@@ -7,8 +7,8 @@ import { parseCount, validateRequestedCounts, type InventoryCountsInput } from "
 export class InventoryError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
 }
-export const OPERATION_TYPES = ["ADD", "UPDATE", "REMOVE", "TRIM", "WIPE", "SALE", "PURCHASE", "UNDO"] as const;
-export const OPERATION_SOURCES = ["MANUAL", "MARKETPLACE", "SYSTEM"] as const;
+export const OPERATION_TYPES = ["ADD", "UPDATE", "REMOVE", "TRIM", "WIPE", "UNDO"] as const;
+export const OPERATION_SOURCES = ["MANUAL", "SYSTEM"] as const;
 type Tx = Prisma.TransactionClient;
 type CardSummary = Pick<Card, "id" | "name" | "subtitle" | "setName" | "cardNumber" | "imageUrl">;
 export type Change = { id: string; cardId: string; card: CardSummary; before: Counts; after: Counts; delta: Counts };
@@ -50,43 +50,24 @@ async function revision(tx: Tx, userId: string) {
   return user.inventoryRevision;
 }
 /** Call only inside the domain transaction, with every participant already locked. */
-export async function recordInventoryOperation(tx: Tx, userId: string, type: string, source: string, items: Change[], metadata: { transactionId?: string; undoOfId?: string; actorLabel?: string } = {}) {
+export async function recordInventoryOperation(tx: Tx, userId: string, type: string, source: string, items: Change[], metadata: { undoOfId?: string; actorLabel?: string } = {}) {
   const changed = items.filter((item) => !equal(item.before, item.after));
   if (!changed.length) return null;
   const owner = await tx.user.update({ where: { id: userId }, data: { inventoryRevision: { increment: 1 } }, select: { inventoryRevision: true } });
   return tx.inventoryOperation.create({ data: {
     userId, type, source, actorLabel: metadata.actorLabel ?? "You", revision: owner.inventoryRevision,
-    transactionId: metadata.transactionId ?? null, undoOfId: metadata.undoOfId ?? null,
+    undoOfId: metadata.undoOfId ?? null,
     changedCards: changed.length, beforeTotals: { ...totals(changed, "before") }, afterTotals: { ...totals(changed, "after") },
     items: { create: changed.map(itemData) },
   } });
 }
-async function commitments(tx: Tx, userId: string) {
-  const listings = await tx.marketplaceListing.findMany({ where: { sellerId: userId, hiddenAt: null }, orderBy: { id: "asc" }, select: { id: true, cardId: true, variant: true, quantity: true } });
-  const reservations = await tx.marketplaceTransaction.findMany({ where: { sellerId: userId, status: "PENDING_CONFIRMATION" }, orderBy: { id: "asc" }, select: { id: true, cardId: true, variant: true, quantity: true } });
-  return { listings, reservations };
-}
-type Commitments = Awaited<ReturnType<typeof commitments>>;
-function reductionReason(items: Change[], committed: Commitments): string | null {
-  const variants = ["normal", "foil", "holofoil"];
-  for (const item of items) {
-    for (const [index, k] of keys.entries()) {
-      if (item.after[k] >= item.before[k]) continue;
-      const required = [...committed.listings, ...committed.reservations].filter((row) => row.cardId === item.cardId && row.variant === variants[index]).reduce((sum, row) => sum + row.quantity, 0);
-      if (item.after[k] < required) return `${item.card.name}: ${variants[index]} quantity must remain at least ${required} for marketplace listings and reservations.`;
-    }
-  }
-  return null;
-}
-async function safeChanges(tx: Tx, userId: string, items: Change[], status = 409) {
+async function safeChanges(tx: Tx, items: Change[], status = 409) {
   await lockInventoryCards(tx, items.map((item) => item.cardId));
   for (const item of items) {
     const card = await tx.card.findUnique({ where: { id: item.cardId } });
     if (!card) throw new InventoryError(status, "An affected card no longer exists");
     validated(card, item.after, status);
   }
-  const reason = reductionReason(items, await commitments(tx, userId));
-  if (reason) throw new InventoryError(409, reason);
 }
 async function applyChanges(tx: Tx, userId: string, items: Change[]) {
   for (const item of items) {
@@ -103,17 +84,17 @@ function eligibility(operation: Operation, currentRevision: number) {
   if (operation.revision !== currentRevision) return "A newer inventory action has occurred. Only the latest action can be undone.";
   return null;
 }
-async function summary(tx: Tx, userId: string, operation: Operation, currentRevision: number) {
+async function summary(tx: Tx, operation: Operation, currentRevision: number) {
   let reason = eligibility(operation, currentRevision);
   if (!reason) {
     const rows = operation.items ?? await tx.inventoryOperationItem.findMany({ where: { operationId: operation.id }, orderBy: { id: "asc" } });
     const inverse = rows.map(itemDTO).map((i) => ({ ...i, before: i.after, after: i.before }));
-    try { await safeChanges(tx, userId, inverse); }
+    try { await safeChanges(tx, inverse); }
     catch (err) { if (err instanceof InventoryError) reason = err.message; else throw err; }
   }
   const beforeTotals = operation.beforeTotals as unknown as Counts;
   const afterTotals = operation.afterTotals as unknown as Counts;
-  return { id: operation.id, type: operation.type, source: operation.source, actorLabel: operation.actorLabel, createdAt: operation.createdAt.toISOString(), transactionId: operation.transactionId, undoOfId: operation.undoOfId, revision: operation.revision, changedCards: operation.changedCards, beforeTotals, afterTotals, deltaTotals: difference(afterTotals, beforeTotals), undoable: reason === null, undoBlockedReason: reason };
+  return { id: operation.id, type: operation.type, source: operation.source, actorLabel: operation.actorLabel, createdAt: operation.createdAt.toISOString(), undoOfId: operation.undoOfId, revision: operation.revision, changedCards: operation.changedCards, beforeTotals, afterTotals, deltaTotals: difference(afterTotals, beforeTotals), undoable: reason === null, undoBlockedReason: reason };
 }
 export function pageOptions(query: Record<string, unknown>, defaultLimit: number) {
   const integer = (v: unknown, fallback: number) => {
@@ -159,7 +140,6 @@ async function snapshot(tx: Tx, userId: string, action: "TRIM" | "WIPE") {
   const entries = await tx.inventoryEntry.findMany({ where: { userId }, include: { card: true }, orderBy: { cardId: "asc" } });
   const policy = await tx.userInventoryPolicy.findUnique({ where: { userId } }) ?? DEFAULT_INVENTORY_POLICY;
   const overrides = await tx.cardRetentionOverride.findMany({ where: { userId }, orderBy: { cardId: "asc" } });
-  const committed = await commitments(tx, userId);
   const all = entries.map((entry) => {
     const keep = resolveKeepCounts(policy, overrides.find((o) => o.cardId === entry.cardId));
     const after = action === "WIPE" ? zeroCounts() : { quantity: Math.min(entry.quantity, keep.quantity), foilQuantity: Math.min(entry.foilQuantity, keep.foilQuantity), holofoilQuantity: Math.min(entry.holofoilQuantity, keep.holofoilQuantity) };
@@ -169,9 +149,9 @@ async function snapshot(tx: Tx, userId: string, action: "TRIM" | "WIPE") {
   const fingerprint = createHash("sha256").update(JSON.stringify({ userId, action, currentRevision,
     entries: entries.map((e) => ({ id: e.id, cardId: e.cardId, counts: counts(e), foilTypes: [...e.card.foilTypes].sort() })),
     policy: { keepNormalQuantity: policy.keepNormalQuantity, keepFoilQuantity: policy.keepFoilQuantity, keepHolofoilQuantity: policy.keepHolofoilQuantity },
-    overrides: overrides.map((o) => ({ cardId: o.cardId, keepNormalQuantity: o.keepNormalQuantity, keepFoilQuantity: o.keepFoilQuantity, keepHolofoilQuantity: o.keepHolofoilQuantity })), committed,
+    overrides: overrides.map((o) => ({ cardId: o.cardId, keepNormalQuantity: o.keepNormalQuantity, keepFoilQuantity: o.keepFoilQuantity, keepHolofoilQuantity: o.keepHolofoilQuantity })),
   })).digest("hex");
-  let blockedReason = reductionReason(payload.items, committed);
+  let blockedReason: string | null = null;
   for (const [index, item] of all.entries()) {
     try { validated(entries[index].card, item.after, 409); }
     catch (err) {
@@ -210,7 +190,7 @@ async function editSnapshot(tx: Tx, userId: string, input: unknown) {
   const currentRevision = await revision(tx, userId);
   const beforeTotals = totals(items, "before"), afterTotals = totals(items, "after");
   return { currentRevision, payload: { items, beforeTotals, afterTotals, removedCounts: difference(beforeTotals, afterTotals) },
-    fingerprint: "EDIT", blockedReason: reductionReason(items, await commitments(tx, userId)) };
+    fingerprint: "EDIT", blockedReason: null };
 }
 function previewDTO(preview: InventoryPreview, page: number, limit: number) {
   const payload = preview.payload as unknown as PreviewPayload;
@@ -240,8 +220,6 @@ export function inventoryHistory(db: PrismaClient) {
         const after = type === "REMOVE" ? zeroCounts() : type === "UPDATE" ? { ...before, ...supplied } : { quantity: before.quantity + (supplied.quantity ?? 1), foilQuantity: before.foilQuantity + (supplied.foilQuantity ?? 0), holofoilQuantity: before.holofoilQuantity + (supplied.holofoilQuantity ?? 0) };
         validated(card, after);
         const item = changeFor(card, before, after);
-        const reason = reductionReason([item], await commitments(tx, userId));
-        if (reason) throw new InventoryError(409, reason);
         const include = { card: { include: { prices: true } } };
         let result;
         if (type === "REMOVE") result = await tx.inventoryEntry.delete({ where: { id: existing!.id } });
@@ -258,7 +236,7 @@ export function inventoryHistory(db: PrismaClient) {
         const total = await tx.inventoryOperation.count({ where });
         const rows = await tx.inventoryOperation.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * limit, take: limit, include: { inverse: true } });
         const first = await tx.inventoryOperation.findFirst({ where: { userId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { createdAt: true } });
-        return { operations: await Promise.all(rows.map((op) => summary(tx, userId, op, currentRevision))), pagination: pagination(page, limit, total), recordingStartedAt: first?.createdAt.toISOString() ?? null, currentRevision };
+        return { operations: await Promise.all(rows.map((op) => summary(tx, op, currentRevision))), pagination: pagination(page, limit, total), recordingStartedAt: first?.createdAt.toISOString() ?? null, currentRevision };
       });
     },
     async detail(userId: string, id: string, query: Record<string, unknown>) {
@@ -267,7 +245,7 @@ export function inventoryHistory(db: PrismaClient) {
         const operation = await tx.inventoryOperation.findFirst({ where: { id, userId }, include: { inverse: true } });
         if (!operation) throw new InventoryError(404, "Operation not found");
         const items = await tx.inventoryOperationItem.findMany({ where: { operationId: id }, orderBy: { id: "asc" }, skip: (page - 1) * limit, take: limit });
-        return { operation: await summary(tx, userId, operation, await revision(tx, userId)), items: items.map(itemDTO), pagination: pagination(page, limit, operation.changedCards) };
+        return { operation: await summary(tx, operation, await revision(tx, userId)), items: items.map(itemDTO), pagination: pagination(page, limit, operation.changedCards) };
       });
     },
     async undo(userId: string, id: string) {
@@ -275,7 +253,7 @@ export function inventoryHistory(db: PrismaClient) {
         const target = await tx.inventoryOperation.findFirst({ where: { id, userId }, include: { inverse: true, items: true } });
         if (!target) throw new InventoryError(404, "Operation not found");
         const currentRevision = await revision(tx, userId);
-        if (target.inverse) return { operation: await summary(tx, userId, target.inverse, currentRevision), replayed: true };
+        if (target.inverse) return { operation: await summary(tx, target.inverse, currentRevision), replayed: true };
         const reason = eligibility(target, currentRevision);
         if (reason) throw new InventoryError(409, reason);
         const inverse = target.items.map(itemDTO).map((item) => ({ ...item, before: item.after, after: item.before, delta: difference(item.before, item.after) }));
@@ -283,10 +261,10 @@ export function inventoryHistory(db: PrismaClient) {
           const entry = await tx.inventoryEntry.findFirst({ where: { userId, cardId: item.cardId } });
           if (!equal(counts(entry), item.before)) throw new InventoryError(409, "Current quantities no longer match this action.");
         }
-        await safeChanges(tx, userId, inverse);
+        await safeChanges(tx, inverse);
         await applyChanges(tx, userId, inverse);
         const operation = (await recordInventoryOperation(tx, userId, "UNDO", "MANUAL", inverse, { undoOfId: id }))!;
-        return { operation: await summary(tx, userId, operation, operation.revision), replayed: false };
+        return { operation: await summary(tx, operation, operation.revision), replayed: false };
       });
     },
     async createPreview(userId: string, action: unknown, edits?: unknown) {
@@ -308,17 +286,17 @@ export function inventoryHistory(db: PrismaClient) {
         const preview = await tx.inventoryPreview.findFirst({ where: { id, userId }, include: { operation: true } });
         if (!preview) throw new InventoryError(404, "Preview not found");
         const payload = preview.payload as unknown as PreviewPayload;
-        if (preview.committedAt) return { operation: preview.operation ? await summary(tx, userId, preview.operation, await revision(tx, userId)) : null, replayed: true, changedCards: payload.items.length, removedCounts: payload.removedCounts };
+        if (preview.committedAt) return { operation: preview.operation ? await summary(tx, preview.operation, await revision(tx, userId)) : null, replayed: true, changedCards: payload.items.length, removedCounts: payload.removedCounts };
         const state = preview.action === "EDIT" ? await editSnapshot(tx, userId, payload.items) : await snapshot(tx, userId, preview.action as "TRIM" | "WIPE");
-        if (preview.fingerprint !== state.fingerprint || preview.inventoryRevision !== state.currentRevision) throw new InventoryError(409, "Inventory, keep policy, or marketplace commitments changed. Refresh and review a new preview.");
+        if (preview.fingerprint !== state.fingerprint || preview.inventoryRevision !== state.currentRevision) throw new InventoryError(409, "Inventory or keep policy changed. Refresh and review a new preview.");
         if (state.blockedReason || preview.blockedReason) throw new InventoryError(409, state.blockedReason ?? preview.blockedReason!);
-        await safeChanges(tx, userId, payload.items);
+        await safeChanges(tx, payload.items);
         // Check after all awaited validation, at the mutation decision, not request start.
         if (preview.expiresAt.getTime() <= Date.now()) throw new InventoryError(409, "Preview expired. Refresh and review a new preview.");
         await applyChanges(tx, userId, payload.items);
         const operation = await recordInventoryOperation(tx, userId, preview.action === "EDIT" ? "UPDATE" : preview.action, "MANUAL", payload.items);
         await tx.inventoryPreview.update({ where: { id }, data: { committedAt: new Date(), committedOperationId: operation?.id ?? null } });
-        return { operation: operation ? await summary(tx, userId, operation, operation.revision) : null, replayed: false, changedCards: payload.items.length, removedCounts: payload.removedCounts };
+        return { operation: operation ? await summary(tx, operation, operation.revision) : null, replayed: false, changedCards: payload.items.length, removedCounts: payload.removedCounts };
       });
     },
   };

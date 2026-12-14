@@ -9,7 +9,7 @@ export const historyCard: Card = {
   externalId: 1, tcgPlayerId: null, cardTraderUrl: null, cardmarketUrl: null, character: "Elsa", types: [], cardType: "Character", color: "Amethyst", setCode: "1", rarity: "Rare", inkCost: 4, inkable: true, strength: 2, willpower: 3, lore: 1, abilities: "Freeze", foilTypes: ["None", "Silver", "Lava"], prices: [],
 };
 export const operation: InventoryOperation = {
-  id: "operation-1", type: "TRIM", source: "MANUAL", actorLabel: "You", createdAt: "2026-11-29T12:00:00Z", transactionId: null, undoOfId: null, revision: 3, changedCards: 2,
+  id: "operation-1", type: "TRIM", source: "MANUAL", actorLabel: "You", createdAt: "2026-11-29T12:00:00Z", undoOfId: null, revision: 3, changedCards: 2,
   beforeTotals: before, afterTotals: after, deltaTotals: delta, undoable: true, undoBlockedReason: null,
 };
 export const item: InventoryOperationItem = { id: "item-1", cardId: historyCard.id, card: historyCard, before, after, delta };

@@ -51,25 +51,6 @@ export function authenticateToken(
   }
 }
 
-export function authenticateOptional(
-  req: AuthRequest,
-  _res: Response,
-  next: NextFunction
-): void {
-  const token = tokenFromRequest(req);
-  if (!token) {
-    next();
-    return;
-  }
-
-  try {
-    const payload = verifyAuthToken(token);
-    if (payload) req.user = payload;
-  } catch {
-    // Public database browsing stays open; an invalid optional token simply means anonymous browsing.
-  }
-  next();
-}
 
 export function signToken(payload: AuthPayload): string {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: "7d" });

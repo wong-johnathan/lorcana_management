@@ -50,7 +50,7 @@ export function SellingPriceRuleEditor({ settings, cards, playableIds, saving, o
     }}>
       <fieldset disabled={saving} className="space-y-3">
         <legend className="font-semibold text-gray-100">Selling price rules</legend>
-        <p className="text-xs text-gray-300">First matching rule wins. Blank rarity, Any finish, and Any tag match all. Suggestions never edit listings.</p>
+        <p className="text-xs text-gray-300">First matching rule wins. Blank rarity, Any finish, and Any tag match all.</p>
         <div className="flex flex-wrap gap-3 text-sm">
           <label>Currency mode
             <select className={fieldClass} value={mode} onChange={event => setMode(event.target.value === "fx" ? "fx" : "direct")}>

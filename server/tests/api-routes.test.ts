@@ -48,6 +48,11 @@ import { passesPriceMoverMinFilters, pickNearestSnapshotRun, priceHistoryAvailab
 import { deleteProfileImage } from "../src/services/objectStorage.js";
 
 const app = createApp();
+describe("retired routes", () => {
+  it.each(["/api/marketplace/listings", "/api/marketplace/enquiries", "/api/marketplace/admin/reports", "/api/marketplace/enquiries/unread-count"])("returns 404 for %s", async (path) => {
+    await request(app).get(path).expect(404);
+  });
+});
 const token = signToken({ userId: "user_1", username: "jw1005" });
 const otherToken = signToken({ userId: "other", username: "alice" });
 
@@ -305,6 +310,27 @@ describe("health and auth routes", () => {
     expect(alreadyLinked.body.user).toEqual(expect.objectContaining({ id: "user_1", googleLinked: true }));
   });
 
+  it("handles account deletion without a profile and rejects missing accounts", async () => {
+    const remove = () => auth(request(app).delete("/api/auth/me").send({ confirmUsername: "jw1005", confirmText: "DELETE" }));
+    await auth(request(app).delete("/api/auth/me")).expect(400);
+    prismaMock.user.findUnique.mockResolvedValueOnce(null);
+    await remove().expect(404);
+    expect(prismaMock.user.delete).not.toHaveBeenCalled();
+    prismaMock.user.findUnique.mockResolvedValueOnce({ id: "user_1", profile: null });
+    await remove().expect(204);
+    expect(deleteProfileImage).not.toHaveBeenCalled();
+  });
+
+  it("rejects missing credentials and disabled Google accounts", async () => {
+    await request(app).post("/api/auth/google").expect(400);
+    await auth(request(app).post("/api/auth/link-google")).expect(400);
+    googleMocks.verifyIdToken.mockResolvedValueOnce({
+      getPayload: () => ({ sub: "google-sub", email: "jw@example.com", email_verified: true }),
+    });
+    prismaMock.user.findUnique.mockResolvedValueOnce({ id: "user_1", disabledAt: new Date() });
+    await request(app).post("/api/auth/google").send({ credential: "id-token" }).expect(403);
+  });
+
   it("deletes the authenticated account only after double confirmation fields match", async () => {
     await request(app).delete("/api/auth/me").expect(401, { error: "Authentication required" });
     await auth(request(app).delete("/api/auth/me").send({ confirmUsername: "jw1005" })).expect(400, { error: "Type your username and DELETE to confirm account deletion" });
@@ -321,18 +347,6 @@ describe("health and auth routes", () => {
     expect(prismaMock.user.delete).toHaveBeenCalledWith({ where: { id: "user_1" } });
   });
 
-  it("rejects account deletion with a clear 409 when marketplace transaction history exists (D9)", async () => {
-    prismaMock.user.findUnique.mockResolvedValueOnce({ id: "user_1", username: "jw1005", profile: null });
-    prismaMock.marketplaceTransaction.count.mockResolvedValueOnce(1);
-
-    await auth(request(app).delete("/api/auth/me").send({ confirmUsername: "jw1005", confirmText: "DELETE" }))
-      .expect(409, { error: "Cannot delete account with marketplace transaction history" });
-
-    expect(prismaMock.user.delete).not.toHaveBeenCalled();
-    expect(prismaMock.marketplaceTransaction.count).toHaveBeenCalledWith({
-      where: { OR: [{ buyerId: "user_1" }, { sellerId: "user_1" }] },
-    });
-  });
 });
 
 describe("cards routes", () => {
@@ -1227,8 +1241,6 @@ describe("cards routes", () => {
 
 describe("inventory routes", () => {
   beforeEach(() => {
-    prismaMock.marketplaceListing.findMany.mockResolvedValue([]);
-    prismaMock.marketplaceTransaction.findMany.mockResolvedValue([]);
     prismaMock.user.findUnique.mockResolvedValue({ inventoryRevision: 0 });
     prismaMock.user.update.mockResolvedValue({ inventoryRevision: 1 });
     prismaMock.inventoryOperationItem.findMany.mockResolvedValue([]);
@@ -1365,6 +1377,24 @@ describe("inventory routes", () => {
     prismaMock.inventoryEntry.findMany.mockRejectedValueOnce(new Error("db"));
     await auth(request(app).post("/api/inventory/previews").send({ action: "TRIM" })).expect(500, { error: "Internal server error" });
     expect(prismaMock.inventoryEntry.findMany).toHaveBeenCalled();
+  });
+
+  it("preserves inherited retention limits in detail and list responses", async () => {
+    const override = { cardId: "card_1", keepNormalQuantity: null, keepFoilQuantity: null, keepHolofoilQuantity: null };
+    prismaMock.cardRetentionOverride.findUnique.mockResolvedValueOnce(override);
+    prismaMock.cardRetentionOverride.findMany.mockResolvedValueOnce([{ ...override, card: card() }]);
+    await auth(request(app).get("/api/inventory/retention/card_1")).expect(200, { override });
+    const list = await auth(request(app).get("/api/inventory/retention")).expect(200);
+    expect(list.body.overrides).toEqual([expect.objectContaining(override)]);
+  });
+
+  it("exports holdings even with missing catalog numbers and subtitles", async () => {
+    const item = entry({ card: card({ setCode: "", cardNumber: "", subtitle: "" }) });
+    prismaMock.inventoryEntry.findMany.mockResolvedValueOnce([item]).mockResolvedValueOnce([item]);
+    const csv = await auth(request(app).get("/api/inventory/export/csv")).expect(200);
+    expect(csv.text).toContain(",,normal,1");
+    const deck = await auth(request(app).get("/api/inventory/export/decklist")).expect(200);
+    expect(deck.text.trim()).toBe("6 Mickey Mouse");
   });
 
   it("manages per-card retention overrides scoped to the owner", async () => {

@@ -128,7 +128,7 @@ After editing the production Compose file and `.env`, recreate the server contai
 docker compose -f docker-compose.prod.yml up -d --force-recreate server
 ```
 
-Operator access includes the catalog-health tool and existing marketplace administration. The Collector workspace only shows Catalog health to operators; the backend checks permission on every operator request. Watchtower updates images, not local Compose configuration.
+Operator access includes the catalog-health tool. The Collector workspace only shows Catalog health to operators; the backend checks permission on every operator request. Watchtower updates images, not local Compose configuration.
 
 ### AI Market Intelligence (authenticated users)
 
@@ -178,3 +178,23 @@ lorcana_management/
 - **Card** — Full Lorcana card data (name, color, set, rarity, stats, abilities, image) sourced from LorcanaJSON
 - **User** — Username + bcrypt-hashed password, JWT auth
 - **InventoryEntry** — Per-user, per-card: `quantity` (normal copies) + `foilQuantity` (foil/enchanted copies), with a unique constraint on `(userId, cardId)`
+
+## Removing Marketplace and Messages from an existing installation
+
+Stop the old server instances before upgrading. The normal Prisma deployment applies
+`20261214000000_remove_marketplace_and_messages` and permanently deletes listings,
+enquiries, messages, read states, reviews, references, reports, transactions and
+their inventory activity. Pending inventory previews must be recreated. Current
+inventory quantities, manual history, private ledger entries and profiles remain.
+
+After deployment, run the one-time photo cleanup inside the updated server with
+the same storage configuration and mounted uploads as the old installation.
+
+```sh
+docker compose -f docker-compose.prod.yml exec server npx tsx scripts/removeListingPhotos.ts --apply
+```
+
+This removes only `listing-photos/` in the configured storage. For S3 or MinIO,
+the command requires permission to list and delete object versions, including
+delete markers. For local storage it uses the server's upload directory.
+Repeat for any previous storage locations. Profile and card images are preserved.

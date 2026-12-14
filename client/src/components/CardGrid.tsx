@@ -17,8 +17,7 @@ interface CardGridPriceContext {
 
 interface CardGridProps {
   cards: Card[];
-  /** Required for selectable tiles; ignored when `informational` is set. */
-  onSelect?: (card: Card) => void;
+  onSelect: (card: Card) => void;
   ownedCardIds?: Set<string>;
   ownedQuantities?: Map<string, InventoryCounts>;
   onQuantityChange?: (card: Card, variant: InventoryVariant, delta: 1 | -1) => void;
@@ -28,15 +27,6 @@ interface CardGridProps {
   pricesInUsd?: boolean;
   hideDefaultMarketBadge?: boolean;
   renderExtras?: (card: Card) => ReactNode;
-  /** Render card.setName in the tile footer (listing picker, REQ-UX-3). */
-  showSetName?: boolean;
-  /** Total surplus per card (base keep policy) → top-left badge when > 0. */
-  surplusByCardId?: Map<string, number>;
-  /**
-   * Bulk-listing mode (REQ-BULK-2.4, design §6.2): tiles are presentational —
-   * no `<button>` wrapper, no pointer cursor, no hover scale, no selection.
-   */
-  informational?: boolean;
 }
 
 const COLOR_CLASSES: Record<string, string> = {
@@ -183,9 +173,6 @@ export default function CardGrid({
   pricesInUsd,
   hideDefaultMarketBadge,
   renderExtras,
-  showSetName,
-  surplusByCardId,
-  informational = false,
 }: CardGridProps) {
   if (cards.length === 0) {
     return (
@@ -207,7 +194,6 @@ export default function CardGrid({
         const normalUpdating = updatingQuantityKeys?.has(normalKey);
         const foilUpdating = updatingQuantityKeys?.has(foilKey);
         const holofoilUpdating = updatingQuantityKeys?.has(holofoilKey);
-        const surplus = surplusByCardId?.get(card.id) ?? 0;
 
         const tileBody = (
           <>
@@ -233,11 +219,6 @@ export default function CardGrid({
                 </div>
               )}
 
-              {surplus > 0 && (
-                <div className="absolute top-1 left-1 bg-red-600 text-white text-xs font-bold px-1.5 py-0.5 rounded">
-                  {surplus} surplus
-                </div>
-              )}
 
               {marketPrice != null && (!hideDefaultMarketBadge || priceContext) && (
                 <div className="absolute bottom-1 right-1 bg-emerald-600 text-white text-xs font-bold px-1.5 py-0.5 rounded">
@@ -269,9 +250,6 @@ export default function CardGrid({
                     {card.subtitle}
                   </p>
                 )}
-                {showSetName && card.setName && (
-                  <p className="text-[10px] text-gray-500 truncate">{card.setName}</p>
-                )}
               </div>
               <div className="mt-1">
                 <span className="inline-flex max-w-full rounded bg-gray-800 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 truncate">
@@ -285,23 +263,15 @@ export default function CardGrid({
         return (
           <div
             key={card.id}
-            className={`relative flex h-full flex-col rounded-lg border-2 ${borderClass} bg-gray-900 overflow-hidden text-left ${
-              informational ? "cursor-default" : "transition-transform sm:hover:scale-105"
-            }`}
+            className={`relative flex h-full flex-col rounded-lg border-2 ${borderClass} bg-gray-900 overflow-hidden text-left transition-transform sm:hover:scale-105`}
           >
-            {informational ? (
-              <div className="flex w-full flex-1 flex-col text-left" data-testid="card-tile">
-                {tileBody}
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onSelect?.(card)}
-                className="flex w-full flex-1 flex-col text-left"
-              >
-                {tileBody}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => onSelect(card)}
+              className="flex w-full flex-1 flex-col text-left"
+            >
+              {tileBody}
+            </button>
 
             {renderExtras?.(card)}
             {ownedQuantities && onQuantityChange && (

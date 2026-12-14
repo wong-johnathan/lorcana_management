@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import CardGrid from "../components/CardGrid";
@@ -33,43 +34,28 @@ function makeCard(overrides: Partial<Card> = {}): Card {
   };
 }
 
-describe("CardGrid listing-picker props", () => {
-  it("renders the set name when showSetName is set", () => {
-    render(<CardGrid cards={[makeCard()]} onSelect={vi.fn()} showSetName />);
-    expect(screen.getByText("The First Chapter")).toBeInTheDocument();
+describe("CardGrid", () => {
+  it("applies quantity steps to the draft without submitting an intermediate change", async () => {
+    const user = userEvent.setup();
+    const set = vi.fn();
+    const step = vi.fn();
+    const card = makeCard({ imageUrl: "", cardNumber: "" });
+    render(<CardGrid cards={[card]} onSelect={vi.fn()} ownedQuantities={new Map()}
+      onQuantitySet={set} onQuantityChange={step} />);
+    expect(screen.getByText("—")).toBeVisible();
+    const input = screen.getByRole("textbox", { name: "Normal quantity" });
+    await user.clear(input);
+    await user.type(input, "4");
+    await user.click(screen.getByRole("button", { name: "Add normal card" }));
+    expect(set).toHaveBeenCalledWith(card, "normal", 5);
+    await user.clear(input);
+    await user.type(input, "1");
+    await user.click(screen.getByRole("button", { name: "Remove normal card" }));
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(step).not.toHaveBeenCalled();
   });
 
-  it("does not render the set name by default", () => {
-    render(<CardGrid cards={[makeCard()]} onSelect={vi.fn()} />);
-    expect(screen.queryByText("The First Chapter")).not.toBeInTheDocument();
-  });
-
-  it("renders a surplus badge when the card has surplus > 0", () => {
-    render(
-      <CardGrid
-        cards={[makeCard()]}
-        onSelect={vi.fn()}
-        surplusByCardId={new Map([["card_1", 3]])}
-      />
-    );
-    expect(screen.getByText("3 surplus")).toBeInTheDocument();
-  });
-
-  it("omits the surplus badge when surplus is 0 or absent", () => {
-    const { rerender } = render(
-      <CardGrid
-        cards={[makeCard()]}
-        onSelect={vi.fn()}
-        surplusByCardId={new Map([["card_1", 0]])}
-      />
-    );
-    expect(screen.queryByText(/surplus/)).not.toBeInTheDocument();
-
-    rerender(<CardGrid cards={[makeCard()]} onSelect={vi.fn()} />);
-    expect(screen.queryByText(/surplus/)).not.toBeInTheDocument();
-  });
-
-  it("keeps default tile rendering unchanged with no new props", () => {
+  it("renders ownership and card number", () => {
     render(
       <CardGrid
         cards={[makeCard()]}

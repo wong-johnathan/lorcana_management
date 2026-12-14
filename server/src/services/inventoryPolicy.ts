@@ -1,9 +1,5 @@
 /**
  * Inventory keep-policy maths.
- *
- * Extracted from the removed `extrasForSale` service: the listing/marketplace side is
- * gone, but the "how many copies are surplus beyond my keep policy" calculation is
- * still used by inventory stats, retention overrides and bulk trim.
  */
 
 export type InventoryVariant = "normal" | "foil" | "holofoil";

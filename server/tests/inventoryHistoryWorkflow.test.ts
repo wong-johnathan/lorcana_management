@@ -17,7 +17,7 @@ const zero = { quantity: 0, foilQuantity: 0, holofoilQuantity: 0 };
 /** Stateful Prisma boundary double: exercises composition/rollback/retry, NOT
  * PostgreSQL locks, constraints or concurrency. Those are integration gates. */
 function fixture(entries = [holding()]) {
-  const state = { revision: 0, entries: structuredClone(entries) as any[], operations: [] as any[], previews: [] as any[], policy: null as any, overrides: [] as any[], listings: [] as any[], reservations: [] as any[], cards: entries.map((e) => structuredClone(e.card)) as any[] };
+  const state = { revision: 0, entries: structuredClone(entries) as any[], operations: [] as any[], previews: [] as any[], policy: null as any, overrides: [] as any[], cards: entries.map((e) => structuredClone(e.card)) as any[] };
   db.$transaction.mockImplementation(async (callback: any) => {
     const before = structuredClone(state);
     try { return await callback(db); }
@@ -47,8 +47,6 @@ function fixture(entries = [holding()]) {
   });
   db.userInventoryPolicy.findUnique.mockImplementation(async () => state.policy);
   db.cardRetentionOverride.findMany.mockImplementation(async () => state.overrides);
-  db.marketplaceListing.findMany.mockImplementation(async () => state.listings);
-  db.marketplaceTransaction.findMany.mockImplementation(async () => state.reservations);
   db.inventoryOperation.create.mockImplementation(async ({ data }: any) => {
     const id = `operation-${state.operations.length + 1}`;
     const op = { ...data, id, createdAt: new Date(), items: data.items.create.map((i: any, n: number) => ({ ...i, id: `item-${id}-${n}`, operationId: id })) };
@@ -95,7 +93,7 @@ describe("persisted preview/undo API composition (Prisma boundary fixture)", () 
     expect(state.entries).toHaveLength(2);
     expect(state.entries[0]).toMatchObject(edits[0].before);
   });
-  it("refuses invalid, duplicate, stale, and reserved quantities before bulk mutation", async () => {
+  it("refuses invalid, duplicate, and stale quantities before bulk mutation", async () => {
     const state = fixture();
     const edit = { cardId: "card", before: { quantity: 5, foilQuantity: 2, holofoilQuantity: 1 }, after: zero };
     for (const edits of [undefined, [null], [edit,edit], [{...edit,before:null}], [{...edit,after:{quantity:2}}], [{...edit,after:{...zero,quantity:-1}}]]) {
@@ -103,10 +101,6 @@ describe("persisted preview/undo API composition (Prisma boundary fixture)", () 
     }
     await call("post", "/previews").send({ action: "EDIT", edits: [{...edit, cardId:"missing"}] }).expect(404);
     await call("post", "/previews").send({ action: "EDIT", edits: [{...edit,before:zero}] }).expect(409);
-    state.listings = [{cardId:"card",variant:"normal",quantity:1}];
-    const preview = (await call("post", "/previews").send({action:"EDIT",edits:[edit]}).expect(200)).body;
-    expect(preview.canExecute).toBe(false);
-    await call("post", `/previews/${preview.id}/commit`).send({}).expect(409);
     expect(state.operations).toHaveLength(0);
   });
   it("marks TRIM blocked when current finishes cannot retain the proposed foil counts", async () => {
@@ -204,27 +198,15 @@ describe("persisted preview/undo API composition (Prisma boundary fixture)", () 
     const result = (await call("get", `/previews/${preview.id}`).expect(200)).body;
     expect(result.committed).toBe(true); expect(result.canExecute).toBe(false); expect(result.committedOperationId).toBeNull();
   });
-  it.each(["holdings", "policy", "override", "listing", "reservation", "foilTypes"])("refuses a preview after %s changed", async (kind) => {
+  it.each(["holdings", "policy", "override", "foilTypes"])("refuses a preview after %s changed", async (kind) => {
     const state = fixture();
     const id = (await call("post", "/previews").send({ action: "TRIM" }).expect(200)).body.id;
     if (kind === "holdings") { state.entries[0].quantity += 1; state.revision += 1; }
     if (kind === "policy") state.policy = { keepNormalQuantity: 2, keepFoilQuantity: 1, keepHolofoilQuantity: 1 };
     if (kind === "override") state.overrides = [{ cardId: "card", keepNormalQuantity: 2, keepFoilQuantity: null, keepHolofoilQuantity: null }];
-    if (kind === "listing") state.listings = [{ id: "listing", cardId: "card", quantity: 1, variant: "normal" }];
-    if (kind === "reservation") state.reservations = [{ id: "deal", cardId: "card", quantity: 1, variant: "normal" }];
     if (kind === "foilTypes") state.entries[0].card.foilTypes = ["None"];
     await call("post", `/previews/${id}/commit`).send({}).expect(409);
     expect(state.operations).toEqual([]); expect(state.previews[0].committedAt).toBeNull();
-  });
-  it("blocks the entire bulk action rather than skipping or cancelling listed or reserved copies", async () => {
-    const state = fixture([holding(), holding("other-card")]);
-    state.listings = [{ id: "listing", cardId: "other-card", quantity: 1, variant: "foil" }];
-    state.reservations = [{ id: "deal", cardId: "card", quantity: 1, variant: "normal" }];
-    const preview = (await call("post", "/previews").send({ action: "WIPE" }).expect(200)).body;
-    expect(preview.canExecute).toBe(false); expect(preview.blockedReason).toContain("marketplace");
-    await call("post", `/previews/${preview.id}/commit`).send({}).expect(409);
-    expect(state.entries).toHaveLength(2); expect(state.revision).toBe(0);
-    expect(db.marketplaceListing.update).not.toHaveBeenCalled(); expect(db.marketplaceTransaction.updateMany).not.toHaveBeenCalled();
   });
   it("checks expiry after awaited validation, at the mutation decision", async () => {
     const state = fixture();
@@ -254,14 +236,9 @@ describe("persisted preview/undo API composition (Prisma boundary fixture)", () 
     await call("post", `/activity/${target}/undo`).send({}).expect(409);
     expect(state.revision).toBe(3); expect(state.entries[0].quantity).toBe(6);
   });
-  it("rechecks current commitments and current foil availability when undoing, without another revision", async () => {
+  it("rechecks current foil availability when undoing, without another revision", async () => {
     const state = fixture();
     await call("post", "/").send({ cardId: "card", quantity: 1 }).expect(201);
-    state.listings = [{ id: "listing", cardId: "card", quantity: 6, variant: "normal" }];
-    const activity = (await call("get", "/activity").expect(200)).body;
-    expect(activity.operations[0].undoable).toBe(false); expect(activity.operations[0].undoBlockedReason).toContain("at least 6");
-    await call("post", "/activity/operation-1/undo").send({}).expect(409);
-    state.listings = [];
     await call("delete", "/entry-card").expect(204);
     state.cards[0].foilTypes = ["None"];
     await call("post", "/activity/operation-2/undo").send({}).expect(409);
@@ -308,10 +285,10 @@ describe("persisted preview/undo API composition (Prisma boundary fixture)", () 
     await call("post", "/").send({ cardId: "missing" }).expect(404);
     await call("post", "/").send({}).expect(400);
   });
-  it("does not offer undo for marketplace groups, or after an intervening marketplace operation", async () => {
+  it("does not offer undo for system groups, or after an intervening system operation", async () => {
     const state = fixture();
     await call("patch", "/entry-card").send({ quantity: 6 }).expect(200);
-    await recordInventoryOperation(db as any, "owner", "PURCHASE", "MARKETPLACE", [changeFor(card(), zero, { ...zero, quantity: 1 })], { transactionId: "deal", actorLabel: "Buyer confirmation" });
+    await recordInventoryOperation(db as any, "owner", "UPDATE", "SYSTEM", [changeFor(card(), zero, { ...zero, quantity: 1 })], { actorLabel: "System" });
     await call("post", "/activity/operation-1/undo").send({}).expect(409);
     await call("post", "/activity/operation-2/undo").send({}).expect(409);
     expect(state.revision).toBe(2);

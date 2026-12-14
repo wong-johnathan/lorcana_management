@@ -11,7 +11,7 @@ import { isIntelligenceRarity } from "../utils/intelligenceRarities";
 import { cardImageUrl, fallbackCardImage } from "../utils/cardImages";
 import CardPriceTable from "./CardPriceTable";
 import CardPriceHistoryChart from "./CardPriceHistoryChart";
-import MarketplaceLink from "./MarketplaceLink";
+import ExternalShopLink from "./ExternalShopLink";
 
 interface CardDetailProps {
   card: Card;
@@ -134,19 +134,19 @@ export default function CardDetail({
                   🔨 Ending
                 </a>
               </div>
-              <MarketplaceLink
+              <ExternalShopLink
                 href={card.tcgPlayerId != null ? `https://www.tcgplayer.com/product/${card.tcgPlayerId}` : null}
                 label="📊 TCGPlayer"
                 colorClass="bg-purple-700/30 hover:bg-purple-700/50 text-purple-300 border-purple-700/50"
                 className="block text-center"
               />
-              <MarketplaceLink
+              <ExternalShopLink
                 href={card.cardTraderUrl}
                 label="🔄 CardTrader"
                 colorClass="bg-teal-700/30 hover:bg-teal-700/50 text-teal-300 border-teal-700/50"
                 className="block text-center"
               />
-              <MarketplaceLink
+              <ExternalShopLink
                 href={card.cardmarketUrl}
                 label="🇪🇺 CardMarket"
                 colorClass="bg-orange-700/30 hover:bg-orange-700/50 text-orange-300 border-orange-700/50"

@@ -3,7 +3,6 @@ import { createApp } from "./app.js";
 import { retryFailedCardImages } from "./routes/cardImages.js";
 import { intelligenceService } from "./services/intelligenceService.js";
 import { runPriceSync } from "./routes/sync.js";
-import { autoTransferDue } from "./services/marketplaceTransitions.js";
 
 const PORT = process.env.PORT || 3001;
 const app = createApp();
@@ -31,14 +30,5 @@ cron.schedule("0 22 * * *", () => { intelligenceService.daily().catch(err => con
 // after a container restart and temporary provider contention is retried.
 void intelligenceService.bulk.kick();
 cron.schedule("* * * * *", () => { void intelligenceService.bulk.kick(); });
-
-// REQ-17: auto-complete marketplace transactions that stayed unconfirmed for
-// 30 days. Catch-up on startup so a server outage self-heals on boot; then sweep
-// hourly. autoTransferDue is idempotent and logs per-item failures internally.
-autoTransferDue().catch((err) => console.error("Startup auto-transfer sweep failed", err));
-
-cron.schedule("0 * * * *", () => {
-  autoTransferDue().catch((err) => console.error("Scheduled auto-transfer sweep failed", err));
-});
 
 cron.schedule("*/15 * * * *", () => { void retryFailedCardImages(); });

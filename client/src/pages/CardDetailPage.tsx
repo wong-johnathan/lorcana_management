@@ -6,7 +6,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import CardPriceTable from "../components/CardPriceTable";
 import CardPriceHistoryChart from "../components/CardPriceHistoryChart";
-import MarketplaceLink from "../components/MarketplaceLink";
+import ExternalShopLink from "../components/ExternalShopLink";
 import { formatTimeAgo } from "../utils/format";
 import { availableInventoryVariants } from "../utils/cardVariants";
 import { isIntelligenceRarity } from "../utils/intelligenceRarities";
@@ -200,17 +200,17 @@ export default function CardDetailPage() {
               target="_blank" rel="noopener noreferrer"
               className="text-xs bg-amber-700/30 hover:bg-amber-700/50 text-amber-400 border border-amber-700/50 rounded-md px-3 py-1.5 transition-colors"
             >eBay Auction ⏳</a>
-            <MarketplaceLink
+            <ExternalShopLink
               href={card.tcgPlayerId != null ? `https://www.tcgplayer.com/product/${card.tcgPlayerId}` : null}
               label="TCGPlayer"
               colorClass="bg-purple-700/30 hover:bg-purple-700/50 text-purple-300 border-purple-700/50"
             />
-            <MarketplaceLink
+            <ExternalShopLink
               href={card.cardTraderUrl}
               label="CardTrader"
               colorClass="bg-teal-700/30 hover:bg-teal-700/50 text-teal-300 border-teal-700/50"
             />
-            <MarketplaceLink
+            <ExternalShopLink
               href={card.cardmarketUrl}
               label="CardMarket"
               colorClass="bg-orange-700/30 hover:bg-orange-700/50 text-orange-300 border-orange-700/50"

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { inventory } from "../../services/api";
 import type { InventoryActivityDetail, InventoryActivityFilters, InventoryActivityResponse, InventoryOperation, InventoryOperationSource, InventoryOperationType } from "../../types/inventoryHistory";
 import InventoryDialog from "./InventoryDialog";
@@ -85,14 +85,14 @@ export default function InventoryActivity({ onCard, onChanged }: { onCard: (id: 
 
   return <section className="space-y-4 p-3 sm:p-4" aria-label="Inventory Activity">
     <h1 className="text-xl font-semibold">Activity</h1>
-    <p className="text-sm text-gray-400">Activity is recorded from this update onward. Earlier holdings have no backfilled history. Only the latest safe manual change can be undone, once; completed trades cannot be reversed here.</p>
+    <p className="text-sm text-gray-400">Activity is recorded from this update onward. Earlier holdings have no backfilled history. Only the latest safe manual change can be undone, once.</p>
     {data?.recordingStartedAt && <p className="text-sm text-gray-400">Recording started: {new Date(data.recordingStartedAt).toLocaleString()}</p>}
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
       <label className="text-sm">Type<select aria-label="Activity type" value={type} onChange={(e) => filter("activityType", e.target.value)} className="mt-1 block w-full rounded border border-gray-700 bg-gray-900 p-2">
-        <option value="">All types</option>{["ADD", "UPDATE", "REMOVE", "TRIM", "WIPE", "SALE", "PURCHASE", "UNDO"].map((v) => <option key={v}>{v}</option>)}
+        <option value="">All types</option>{["ADD", "UPDATE", "REMOVE", "TRIM", "WIPE", "UNDO"].map((v) => <option key={v}>{v}</option>)}
       </select></label>
       <label className="text-sm">Source<select aria-label="Activity source" value={source} onChange={(e) => filter("activitySource", e.target.value)} className="mt-1 block w-full rounded border border-gray-700 bg-gray-900 p-2">
-        <option value="">All sources</option>{["MANUAL", "MARKETPLACE", "SYSTEM"].map((v) => <option key={v}>{v}</option>)}
+        <option value="">All sources</option>{["MANUAL", "SYSTEM"].map((v) => <option key={v}>{v}</option>)}
       </select></label>
       <label className="text-sm">Card search<input value={search} onChange={(e) => filter("activitySearch", e.target.value)} className="mt-1 block w-full rounded border border-gray-700 bg-gray-900 p-2" /></label>
       <label className="min-w-0 text-sm">From (UTC)<input type="date" value={from} onChange={(e) => filter("activityFrom", e.target.value)} className="mt-1 block w-full min-w-0 rounded border border-gray-700 bg-gray-900 p-2" /></label>
@@ -103,7 +103,7 @@ export default function InventoryActivity({ onCard, onChanged }: { onCard: (id: 
     {loading ? <p role="status">Loading activity…</p> : error ? <p role="alert" className="text-red-300">{error}</p> : data && <>
       {data.operations.length === 0 && <p>No activity matches these filters.</p>}
       <ul className="space-y-3">{data.operations.map((operation) => {
-        const supported = operation.source === "MANUAL" && !["SALE", "PURCHASE", "UNDO"].includes(operation.type);
+        const supported = operation.source === "MANUAL" && operation.type !== "UNDO";
         const eligible = operation.undoable && supported && operation.revision === data.currentRevision && !operation.undoOfId;
         const reason = operation.undoBlockedReason || (!supported ? "This operation cannot be undone." : "Only the latest safe manual change can be undone, once.");
         return <li key={operation.id} className="min-w-0 rounded-lg border border-gray-800 bg-gray-900 p-4">
@@ -113,7 +113,6 @@ export default function InventoryActivity({ onCard, onChanged }: { onCard: (id: 
           </div>
           <p className="my-2 text-sm text-gray-300">{operation.actorLabel} · {operation.source}</p>
           <p className="break-all text-xs text-gray-500">Operation: {operation.id}{operation.undoOfId && ` · Undo of: ${operation.undoOfId}`}</p>
-          {operation.transactionId && <Link to="/marketplace/transactions" className="my-2 block break-all text-sm text-amber-300 underline">View transaction {operation.transactionId}</Link>}
           <div className="my-3"><InventoryChanges before={operation.beforeTotals} after={operation.afterTotals} delta={operation.deltaTotals} /></div>
           <div className="flex flex-wrap gap-3">
             <button type="button" aria-expanded={expanded.has(operation.id)} onClick={() => setExpanded((old) => { const next = new Set(old); if (next.has(operation.id)) next.delete(operation.id); else next.add(operation.id); return next; })} className="rounded bg-gray-800 px-3 py-2">{expanded.has(operation.id) ? "Hide card changes" : "Show card changes"}</button>
@@ -127,7 +126,7 @@ export default function InventoryActivity({ onCard, onChanged }: { onCard: (id: 
     </>}
     {target && <InventoryDialog title="Undo inventory change?" onClose={() => setTarget(null)} locked={pending || unknown}>
       <div className="space-y-4">
-        <p>Restore quantities before this {target.type} operation? Current listing and reservation safety will be checked again. This is one-step undo, not redo.</p>
+        <p>Restore quantities before this {target.type} operation? You can only undo the latest manual change.</p>
         <InventoryChanges before={target.afterTotals} after={target.beforeTotals} />
         {undoError && <p role="alert" className="text-red-300">{undoError}</p>}
         {pending && <p role="status">Undo pending…</p>}

@@ -1,11 +1,11 @@
-interface MarketplaceLinkProps {
+interface ExternalShopLinkProps {
   href: string | null;
   label: string;
   colorClass: string;
   className?: string;
 }
 
-export default function MarketplaceLink({ href, label, colorClass, className }: MarketplaceLinkProps) {
+export default function ExternalShopLink({ href, label, colorClass, className }: ExternalShopLinkProps) {
   const base = `text-xs rounded-md px-3 py-1.5 transition-colors ${className ?? ""}`;
 
   if (!href) {

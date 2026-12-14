@@ -31,12 +31,10 @@ vi.mock("@aws-sdk/client-s3", () => ({
 import {
   cardImageExists,
   cardImagePublicUrl,
-  deleteListingPhoto,
   deleteProfileImage,
   LOCAL_UPLOAD_ROOT,
   makeCardImageObjectKey,
   uploadCardImage,
-  uploadListingPhoto,
   uploadProfileImage,
 } from "../src/services/objectStorage.js";
 
@@ -56,7 +54,6 @@ afterEach(async () => {
   sendMock.mockResolvedValue({});
   vi.restoreAllMocks();
   await rm(path.join(LOCAL_UPLOAD_ROOT, "profile-images"), { recursive: true, force: true });
-  await rm(path.join(LOCAL_UPLOAD_ROOT, "listing-photos"), { recursive: true, force: true });
   await rm(path.join(LOCAL_UPLOAD_ROOT, "card-images"), { recursive: true, force: true });
 });
 
@@ -274,41 +271,4 @@ describe("object storage service", () => {
     expect(sendMock.mock.calls[0][0].input.Bucket).toBe("custom-card-images");
   });
 
-  it("stores and deletes listing photos under a stable local route", async () => {
-    const uploaded = await uploadListingPhoto({
-      listingId: "listing_1",
-      buffer: Buffer.from("photo"),
-      contentType: "image/png",
-    });
-
-    expect(uploaded.objectKey).toMatch(/^listing-photos\/listing_1\/.+\.png$/);
-    expect(uploaded.publicUrl).toBe(`/api/profile-images/${uploaded.objectKey}`);
-    await expect(access(path.join(LOCAL_UPLOAD_ROOT, uploaded.objectKey))).resolves.toBeUndefined();
-
-    await expect(deleteListingPhoto(uploaded.objectKey)).resolves.toBeUndefined();
-    await expect(access(path.join(LOCAL_UPLOAD_ROOT, uploaded.objectKey))).rejects.toThrow();
-    await expect(deleteListingPhoto(null)).resolves.toBeUndefined();
-  });
-
-  it("uploads listing photos to S3-compatible storage when configured", async () => {
-    process.env.OBJECT_STORAGE_DRIVER = "s3";
-    process.env.S3_BUCKET = "lorcana-profile-images";
-    process.env.S3_ENDPOINT = "http://minio:9000";
-    process.env.S3_PUBLIC_URL = "https://cdn.example.com";
-
-    const uploaded = await uploadListingPhoto({
-      listingId: "listing_1",
-      buffer: Buffer.from("photo"),
-      contentType: "image/webp",
-    });
-
-    expect(uploaded.objectKey).toMatch(/\.webp$/);
-    expect(uploaded.publicUrl).toBe(`https://cdn.example.com/lorcana-profile-images/${uploaded.objectKey}`);
-    expect(sendMock.mock.calls[0][0].input).toMatchObject({
-      Bucket: "lorcana-profile-images",
-      Key: uploaded.objectKey,
-      ContentType: "image/webp",
-      CacheControl: "public, max-age=31536000, immutable",
-    });
-  });
 });

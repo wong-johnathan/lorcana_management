@@ -60,16 +60,12 @@ describe("InventoryActivity", () => {
     expect(screen.getByLabelText("URL")).not.toHaveTextContent("activitySearch=");
   });
 
-  it("links completed transactions but never enables undo for trades, inverse or stale history", async () => {
+  it("never enables undo for inverse or stale history", async () => {
     setup([
-      { ...operation, id: "sale", type: "SALE", source: "MARKETPLACE", transactionId: "transaction-9", undoable: false, undoBlockedReason: "Completed trades cannot be undone" },
       { ...operation, id: "inverse", type: "UNDO", undoOfId: operation.id, undoable: false },
       { ...operation, id: "stale", revision: 2, undoable: false, undoBlockedReason: "A newer change exists" },
     ]);
-    const link = await screen.findByRole("link", { name: "View transaction transaction-9" });
-    expect(link).toHaveAttribute("href", "/marketplace/transactions");
-    for (const button of screen.getAllByRole("button", { name: "Undo" })) expect(button).toBeDisabled();
-    expect(screen.getByText("Completed trades cannot be undone")).toBeVisible();
+    for (const button of await screen.findAllByRole("button", { name: "Undo" })) expect(button).toBeDisabled();
     expect(screen.getByText("A newer change exists")).toBeVisible();
   });
 

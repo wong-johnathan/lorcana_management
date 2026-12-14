@@ -9,7 +9,6 @@ import { useAuth } from "../context/AuthContext";
 
 vi.mock("../services/api", () => ({
   cards: { filters: vi.fn() },
-  marketplace: { getUnreadCount: vi.fn().mockResolvedValue({ count: 0 }) },
 }));
 
 vi.mock("../context/AuthContext", () => ({
@@ -25,16 +24,6 @@ describe("FilterBar", () => {
     cardTypes: ["Character", "Action"],
     costs: [],
     inkable: [],
-  };
-
-  const pickerOptions = {
-    colors: ["Amber", "Ruby"],
-    types: ["Hero", "Song"],
-    sets: ["The First Chapter"],
-    rarities: ["Legendary"],
-    cardTypes: ["Character", "Action", "Song"],
-    costs: [0, 1, 5],
-    inkable: ["inkable", "non-inkable"],
   };
 
   beforeEach(() => {
@@ -103,91 +92,6 @@ describe("FilterBar", () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "price_asc" }));
   });
 
-  it("picker mode renders the enhanced filters and keeps the searchable color/set/rarity", () => {
-    render(
-      <FilterBar
-        mode="picker"
-        optionSource={pickerOptions}
-        filters={{}}
-        onChange={vi.fn()}
-        showOwnership
-      />
-    );
-
-    expect(screen.getByPlaceholderText("Search by name...")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "All Costs" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "All Types" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "All Classifications" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "All Colors" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "All Sets" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "All Rarities" })).toBeInTheDocument();
-    // Inkable tri-state is a fixed All/Inkable/Non-inkable group.
-    expect(screen.getByRole("button", { name: "All" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Inkable" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Non-inkable" })).toBeInTheDocument();
-
-    // Full-mode-only controls must not render in picker mode (AC-FILT-14).
-    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-    expect(screen.queryByText("Card Type")).not.toBeInTheDocument();
-    expect(screen.queryByText("AI Analysis")).not.toBeInTheDocument();
-    expect(screen.queryByText("Sort: Default")).not.toBeInTheDocument();
-    expect(screen.queryByText("All Cards")).not.toBeInTheDocument();
-    expect(cards.filters).not.toHaveBeenCalled();
-  });
-
-  it("picker mode emits cost, inkable, type, and classification changes", async () => {
-    const onChange = vi.fn();
-    render(<FilterBar mode="picker" optionSource={pickerOptions} filters={{}} onChange={onChange} />);
-
-    await userEvent.click(screen.getByRole("button", { name: "All Costs" }));
-    await userEvent.click(screen.getByLabelText("5"));
-    expect(onChange).toHaveBeenLastCalledWith({ cost: "5" });
-
-    await userEvent.click(screen.getByRole("button", { name: "Inkable" }));
-    expect(onChange).toHaveBeenLastCalledWith({ inkable: "inkable" });
-
-    await userEvent.click(screen.getByRole("button", { name: "Non-inkable" }));
-    expect(onChange).toHaveBeenLastCalledWith({ inkable: "non-inkable" });
-
-    await userEvent.click(screen.getByRole("button", { name: "All Types" }));
-    await userEvent.click(screen.getByLabelText("Song"));
-    expect(onChange).toHaveBeenLastCalledWith({ cardType: "Song" });
-
-    await userEvent.click(screen.getByRole("button", { name: "All Classifications" }));
-    await userEvent.click(screen.getByLabelText("Hero"));
-    expect(onChange).toHaveBeenLastCalledWith({ subtype: "Hero" });
-  });
-
-  it("picker search clear-x clears only the search text", async () => {
-    const onChange = vi.fn();
-    render(
-      <FilterBar
-        mode="picker"
-        optionSource={pickerOptions}
-        filters={{ search: "elsa", color: "Amber", cost: "5" }}
-        onChange={onChange}
-      />
-    );
-
-    await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
-    expect(onChange).toHaveBeenLastCalledWith({ color: "Amber", cost: "5" });
-  });
-
-  it("picker clear-all resets the new keys and the search in one step", async () => {
-    const onChange = vi.fn();
-    render(
-      <FilterBar
-        mode="picker"
-        optionSource={pickerOptions}
-        filters={{ search: "elsa", cost: "0,5", inkable: "non-inkable", cardType: "Action", subtype: "Hero", color: "Amber" }}
-        onChange={onChange}
-      />
-    );
-
-    await userEvent.click(screen.getByRole("button", { name: /clear all/i }));
-    expect(onChange).toHaveBeenLastCalledWith({});
-  });
-
   it("uses optionSource without calling cardsApi.filters", () => {
     const optionSource = {
       colors: ["Amber"],
@@ -198,7 +102,7 @@ describe("FilterBar", () => {
       costs: [],
       inkable: [],
     };
-    render(<FilterBar mode="picker" optionSource={optionSource} filters={{}} onChange={vi.fn()} />);
+    render(<FilterBar optionSource={optionSource} filters={{}} onChange={vi.fn()} />);
 
     expect(screen.getByRole("button", { name: "All Sets" })).toBeInTheDocument();
     expect(cards.filters).not.toHaveBeenCalled();
@@ -212,49 +116,6 @@ describe("FilterBar", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("full mode does not render the Spares only control", async () => {
-    render(<FilterBar filters={{}} onChange={vi.fn()} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "All Colors" })).toBeInTheDocument());
-    expect(screen.queryByRole("button", { name: "Spares only" })).not.toBeInTheDocument();
-  });
-
-  it("picker mode renders the Spares only toggle and emits spares=1 then removes it", async () => {
-    const onChange = vi.fn();
-    const { rerender } = render(
-      <FilterBar mode="picker" optionSource={pickerOptions} filters={{}} onChange={onChange} />
-    );
-
-    const toggle = screen.getByRole("button", { name: "Spares only" });
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    expect(screen.queryByText(/Spares only is unavailable/)).not.toBeInTheDocument();
-
-    await userEvent.click(toggle);
-    expect(onChange).toHaveBeenLastCalledWith({ spares: "1" });
-
-    rerender(
-      <FilterBar mode="picker" optionSource={pickerOptions} filters={{ spares: "1" }} onChange={onChange} />
-    );
-    expect(screen.getByRole("button", { name: "Spares only" })).toHaveAttribute("aria-pressed", "true");
-
-    await userEvent.click(screen.getByRole("button", { name: "Spares only" }));
-    expect(onChange).toHaveBeenLastCalledWith({});
-  });
-
-  it("picker mode counts an active spares filter toward Clear all and resets it", async () => {
-    const onChange = vi.fn();
-    render(
-      <FilterBar
-        mode="picker"
-        optionSource={pickerOptions}
-        filters={{ spares: "1", search: "elsa" }}
-        onChange={onChange}
-      />
-    );
-
-    expect(screen.getByRole("button", { name: /clear all \(2\)/i })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /clear all/i }));
-    expect(onChange).toHaveBeenLastCalledWith({});
-  });
 });
 
 describe("Layout", () => {
@@ -262,7 +123,8 @@ describe("Layout", () => {
     vi.mocked(useAuth).mockReturnValue({ user: null, logout: vi.fn() } as any);
     render(<MemoryRouter><Layout /></MemoryRouter>);
     expect(screen.getAllByText("Database")[0]).toBeInTheDocument();
-    expect(screen.getAllByText("Marketplace")[0]).toBeInTheDocument();
+    expect(screen.queryByText("Marketplace")).not.toBeInTheDocument();
+    expect(screen.queryByText("Messages")).not.toBeInTheDocument();
     expect(screen.getAllByText("Master Set")[0]).toBeInTheDocument();
     expect(screen.getAllByText("Sign In")[0]).toBeInTheDocument();
 
@@ -279,7 +141,8 @@ describe("Layout", () => {
     vi.mocked(useAuth).mockReturnValue({ user: { id: "u", username: "jw" }, logout } as any);
     render(<MemoryRouter><Layout /></MemoryRouter>);
     expect(screen.getAllByText("Inventory")[0]).toBeInTheDocument();
-    expect(screen.getAllByText("Marketplace")[0]).toBeInTheDocument();
+    expect(screen.queryByText("Marketplace")).not.toBeInTheDocument();
+    expect(screen.queryByText("Messages")).not.toBeInTheDocument();
     expect(screen.queryByText("Settings")).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "jw" })[0]).toHaveAttribute("href", "/profile");
     await userEvent.click(screen.getAllByText("Logout")[0]);

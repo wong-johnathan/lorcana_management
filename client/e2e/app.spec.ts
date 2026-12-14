@@ -222,15 +222,6 @@ async function mockApi(page: Page) {
         },
       });
     }
-    if (path === "/api/public/collection/user_1/extras") {
-      return route.fulfill({
-        json: {
-          user: { id: "user_1", username: "jw" },
-          profile: {},
-          listings: [],
-        },
-      });
-    }
 
     return route.fulfill({ status: 404, json: { error: `Unhandled mocked API route: ${path}` } });
   });
@@ -420,9 +411,9 @@ test("private activity stays responsive with a long username and remains absent 
   }, { username });
   const zero = { quantity: 0, foilQuantity: 0, holofoilQuantity: 0 };
   const one = { quantity: 1, foilQuantity: 0, holofoilQuantity: 0 };
-  const operation = { id: "sale_history_1", type: "SALE", source: "MARKETPLACE", actorLabel: "Buyer confirmation", createdAt: new Date().toISOString(), transactionId: "trade_1", undoOfId: null, revision: 1, changedCards: 1, beforeTotals: one, afterTotals: zero, deltaTotals: { ...zero, quantity: -1 }, undoable: false, undoBlockedReason: "Completed trades cannot be undone." };
+  const operation = { id: "history_1", type: "REMOVE", source: "MANUAL", actorLabel: username, createdAt: new Date().toISOString(), undoOfId: null, revision: 1, changedCards: 1, beforeTotals: one, afterTotals: zero, deltaTotals: { ...zero, quantity: -1 }, undoable: false, undoBlockedReason: "A newer inventory action has occurred." };
   await page.route("**/api/inventory/activity**", async route => {
-    const detail = new URL(route.request().url()).pathname.endsWith("/sale_history_1");
+    const detail = new URL(route.request().url()).pathname.endsWith("/history_1");
     await route.fulfill({ json: detail
       ? { operation, items: [{ id: "change_1", cardId: card.id, card, before: one, after: zero, delta: { ...zero, quantity: -1 } }], pagination: { page: 1, limit: 50, total: 1, totalPages: 1 } }
       : { operations: [operation], pagination: { page: 1, limit: 20, total: 1, totalPages: 1 }, currentRevision: 1, recordingStartedAt: operation.createdAt } });
@@ -431,7 +422,7 @@ test("private activity stays responsive with a long username and remains absent 
   await page.goto("/inventory?tab=activity");
   await expect(page.getByRole("heading", { name: "Activity", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
-  await expect(page.getByText("Completed trades cannot be undone.")).toBeVisible();
+  await expect(page.getByText("A newer inventory action has occurred.")).toBeVisible();
   await page.getByRole("button", { name: "Show card changes" }).click();
   await page.getByRole("button", { name: /Mickey Mouse — Brave Little Tailor/ }).click();
   await expect(page.getByRole("heading", { name: "Price history", exact: true })).toBeVisible();
