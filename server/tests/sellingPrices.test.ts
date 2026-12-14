@@ -7,7 +7,7 @@ import { prismaMock as db, resetPrismaMock } from "./prismaMock";
 const app = createApp();
 const path = "/api/selling-prices";
 const rule = { name: "Common floor", rarity: "Common", finish: null, playable: null, multiplier: 1, minimumSgd: 0.5 };
-const rules = { currencyMode: "direct", fxRate: null, rules: [rule] };
+const rules = { currencyMode: "direct", currencyCode: null, fxRate: null, rules: [rule] };
 const call = (method: "get" | "put", suffix = "", userId = "alice") =>
   request(app)[method](path + suffix).set("Authorization", `Bearer ${signToken({ userId, username: userId })}`);
 
@@ -35,12 +35,12 @@ it("defaults to off without installing rules and isolates reads and writes by JW
     return row ? Object.fromEntries(Object.keys(select).map(key => [key, row[key]])) : null;
   });
   db.userSellingPriceSettings.upsert.mockImplementation(async ({ where, create, update }) => {
-    state.set(where.userId, state.has(where.userId) ? { ...state.get(where.userId), ...update } : { show: false, currencyMode: "direct", fxRate: null, rules: [], ...create });
+    state.set(where.userId, state.has(where.userId) ? { ...state.get(where.userId), ...update } : { show: false, currencyMode: "direct", currencyCode: null, fxRate: null, rules: [], ...create });
     return state.get(where.userId);
   });
   db.userPlayableCard.findMany.mockImplementation(async ({ where }) => where.userId === "alice" ? [{ cardId: "one" }] : []);
   const initial = await call("get", "?userId=alice", "bob").expect("Cache-Control", "private, no-store").expect(200);
-  expect(initial.body).toEqual({ show: false, currencyMode: "direct", fxRate: null, rules: [], playableCardIds: [] });
+  expect(initial.body).toEqual({ show: false, currencyMode: "direct", currencyCode: null, fxRate: null, rules: [], playableCardIds: [] });
   await call("put", "/rules").send({ ...rules, userId: "bob", show: true }).expect(200, rules);
   expect((await call("get").expect(200)).body).toMatchObject({ show: false, rules: [rule] });
   await call("put", "/visibility").send({ show: true, userId: "bob", rules: [] }).expect(200, { show: true });
@@ -57,8 +57,8 @@ it("validates explicit currency mode and ordered rule fields before saving", asy
   await call("put", "/visibility").send({ show: "true" }).expect(400);
   expect(db.userSellingPriceSettings.upsert).not.toHaveBeenCalled();
   const ordered = [rule, { ...rule, name: "Any", rarity: null, finish: "holofoil", playable: false }];
-  await call("put", "/rules").send({ currencyMode: "fx", fxRate: 1.32, rules: ordered }).expect(200, { currencyMode: "fx", fxRate: 1.32, rules: ordered });
-  expect(db.userSellingPriceSettings.upsert).toHaveBeenLastCalledWith(expect.objectContaining({ update: { currencyMode: "fx", fxRate: 1.32, rules: ordered } }));
+  await call("put", "/rules").send({ currencyMode: "fx", currencyCode: null, fxRate: 1.32, rules: ordered }).expect(200, { currencyMode: "fx", currencyCode: null, fxRate: 1.32, rules: ordered });
+  expect(db.userSellingPriceSettings.upsert).toHaveBeenLastCalledWith(expect.objectContaining({ update: { currencyMode: "fx", currencyCode: null, fxRate: 1.32, rules: ordered } }));
 });
 
 it("rejects fractional cents before saving a floor and accepts exact cents", async () => {
@@ -84,12 +84,15 @@ it("adds and removes only the caller's explicit bulk Playable tags", async () =>
   expect(db.userPlayableCard.createMany).toHaveBeenCalledTimes(1);
 });
 
-it("saves ordered rules without a name or finish in open currency", async () => {
-  const draft = { currencyMode: "open", fxRate: null, rules: [
+it("saves ordered rules without a name or finish in a custom currency", async () => {
+  const draft = { currencyMode: "custom", currencyCode: "IDR", fxRate: 16000, rules: [
     { rarity: "Epic", playable: true, multiplier: 1.6, minimumSgd: 1 },
     { rarity: null, playable: null, multiplier: 1.5, minimumSgd: 0.5 },
   ] };
-  await call("put", "/rules").send({ ...draft, fxRate: 2 }).expect(400);
-  await call("put", "/rules").send(draft).expect(200, draft);
+  for (const invalid of [{ currencyCode: null }, { currencyCode: "AB1" }, { currencyCode: "US" }, { fxRate: null }, { fxRate: 0 }, { fxRate: -1 }]) {
+    await call("put", "/rules").send({ ...draft, ...invalid }).expect(400);
+  }
+  expect(db.userSellingPriceSettings.upsert).not.toHaveBeenCalled();
+  await call("put", "/rules").send({ ...draft, currencyCode: " idr " }).expect(200, draft);
   expect(db.userSellingPriceSettings.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: draft }));
 });

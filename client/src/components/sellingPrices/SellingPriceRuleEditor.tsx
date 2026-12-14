@@ -33,19 +33,24 @@ export function SellingPriceRuleEditor({ settings, cards, playableIds, saving, s
   const [rows, setRows] = useState(() => settings.rules.map(toDraft));
   const key = useRef(rows.length);
   const [mode, setMode] = useState(settings.currencyMode);
-  const [rate, setRate] = useState(settings.fxRate?.toString() ?? "");
+  const [code, setCode] = useState(settings.currencyCode ?? "");
+  const [customRate, setCustomRate] = useState(settings.currencyMode === "custom" ? String(settings.fxRate) : "");
+  const [rate, setRate] = useState(settings.currencyMode === "fx" ? String(settings.fxRate) : "");
   const [previewId, setPreviewId] = useState("");
   const [previewPlayable, setPreviewPlayable] = useState<boolean | null>(null);
   const [error, setError] = useState("");
   const sample = cards.find(card => card.id === previewId) ?? cards[0];
-  const fxRate = mode === "fx" ? Number(rate) : null;
-  const validFx = fxRate === null || (fxRate >= 0.000001 && fxRate <= 1000);
+  const custom = mode === "custom";
+  const validCode = /^[A-Z]{3}$/.test(code);
+  const currency = custom ? (validCode ? code : "") : "SGD";
+  const fxRate = mode === "direct" ? null : Number(custom ? customRate : rate);
+  const validFx = (!custom || validCode) && (fxRate === null || (fxRate >= 0.000001 && fxRate <= (custom ? 1_000_000_000 : 1000)));
   const invalidMinimum = (row: RuleDraft) => minimumSgdCents(row.minimumSgd) === null;
   const validRow = (row: RuleDraft) => Boolean(row.multiplier &&
     Number(row.multiplier) >= 0 && Number(row.multiplier) <= 1000 && !invalidMinimum(row));
   const parsedRule = ({ rarity, playable, multiplier, minimumSgd }: RuleDraft): SellingRule =>
     ({ rarity: rarity?.trim() || null, playable, multiplier: Number(multiplier), minimumSgd: Number(minimumSgd) });
-  const draft = { currencyMode: mode, fxRate, rules: rows.filter(validRow).map(parsedRule) };
+  const draft = { currencyMode: mode, currencyCode: custom ? code : null, fxRate, rules: rows.filter(validRow).map(parsedRule) };
   const update = (index: number, fields: Partial<RuleDraft>) => setRows(rows.map((row, i) => i === index ? { ...row, ...fields } : row));
   const move = (index: number, by: -1 | 1) => {
     const next = [...rows];
@@ -59,7 +64,7 @@ export function SellingPriceRuleEditor({ settings, cards, playableIds, saving, s
     <form aria-label="Selling price rules" className="flex max-h-[88dvh] flex-col" onSubmit={event => {
       event.preventDefault();
       if (rows.some(invalidMinimum)) { setError("Enter each minimum in whole cents, from 0 to 1,000,000."); return; }
-      if (!validFx || !rows.every(validRow)) { setError("Enter a valid FX rate and complete each rule before saving."); return; }
+      if (!validFx || !rows.every(validRow)) { setError("Check your currency settings and complete each rule before saving."); return; }
       setError("");
       onSave(draft);
     }}>
@@ -76,10 +81,25 @@ export function SellingPriceRuleEditor({ settings, cards, playableIds, saving, s
             <select className={fieldClass} value={mode} onChange={event => setMode(event.target.value as SellingRuleSettings["currencyMode"])}>
               <option value="direct">SGD · use the USD number</option>
               <option value="fx">SGD · use my exchange rate</option>
-              <option value="open">Open currency · no symbol</option>
+              <option value="custom">Custom currency</option>
             </select>
           </label>
-          {mode === "open" && <p className="pb-2 text-xs text-gray-400">Uses the USD number without conversion or a currency label.</p>}
+          {custom && <>
+            <label className="w-32">Currency code
+              <input className={fieldClass} required pattern="[A-Z]{3}" maxLength={3} placeholder="MYR"
+                title="Enter a three-letter currency code" autoComplete="off" value={code}
+                onChange={event => setCode(event.target.value.trim().toUpperCase())} />
+            </label>
+            <label className="w-44">Conversion rate
+              <input className={fieldClass} type="number" inputMode="decimal" required min="0.000001"
+                max="1000000000" step="any" placeholder="4.50" value={customRate} aria-describedby="selling-rate-help"
+                onChange={event => setCustomRate(event.target.value)} />
+            </label>
+            <p id="selling-rate-help" className="w-full text-xs text-gray-300" aria-live="polite">
+              {validFx ? `1 USD = ${customRate} ${code}` : "Enter the amount of your currency equal to 1 USD."}
+              {" "}Conversion happens before the multiplier. Minimums are in the selected currency.
+            </p>
+          </>}
           {mode === "fx" && <label>SGD per USD
             <input className={fieldClass} type="number" required min="0.000001" max="1000" step="any" value={rate} onChange={event => setRate(event.target.value)} />
           </label>}
@@ -98,7 +118,7 @@ export function SellingPriceRuleEditor({ settings, cards, playableIds, saving, s
                     <option value="">Any tag</option><option value="true">Tagged Playable</option><option value="false">Not tagged</option>
                   </select></label>
                   <label>Multiplier<input className={fieldClass} type="number" min="0" max="1000" step="any" required value={row.multiplier} onChange={event => update(i, { multiplier: event.target.value })} /></label>
-                  <label>{mode === "open" ? "Minimum" : "Minimum SGD"}<input className={fieldClass} type="number" min="0" max="1000000" step="0.01" required value={row.minimumSgd} aria-invalid={invalidMinimum(row)} onChange={event => update(i, { minimumSgd: event.target.value })} />
+                  <label>Minimum{currency && ` ${currency}`}<input className={fieldClass} type="number" min="0" max="1000000" step="0.01" required value={row.minimumSgd} aria-invalid={invalidMinimum(row)} onChange={event => update(i, { minimumSgd: event.target.value })} />
                     {invalidMinimum(row) && <span className="text-xs text-red-300">Use whole cents (e.g. 1.01).</span>}
                   </label>
                 </div>

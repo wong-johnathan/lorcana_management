@@ -91,6 +91,7 @@ model UserSellingPriceSettings {
   user         User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   show         Boolean @default(false)
   currencyMode String  @default("direct")
+  currencyCode String?
   fxRate       Float?
   rules        Json    @default("[]")
 }

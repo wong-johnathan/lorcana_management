@@ -5,7 +5,7 @@ Sign in and open **Card Database**. **Show my selling prices** starts off and is
 ## Set your rules
 
 1. Open **Edit selling price rules**. The dialog keeps edits private until you select **Save rules**. Cancel or press Escape to discard the draft.
-2. Choose **SGD · use the USD number** to treat US$5 as S$5, or **SGD · use my exchange rate** to convert the quote first. **Open currency** uses the USD number and displays the calculated amount without a symbol or currency code. It performs no conversion.
+2. Choose **SGD · use the USD number** to treat US$5 as S$5, or **SGD · use my exchange rate** to convert the quote first. For **Custom currency**, enter a three-letter **Currency code** and a **Conversion rate** in units per USD. For example, MYR and 4.50 turn a US$10 quote into MYR 45.00 before the rule multiplier. A ×1.5 rule yields MYR 67.50. Minimums are interpreted in the selected currency and keep their numeric value when you switch. The rate is saved per account and stays fixed until you edit it.
 3. Set rarity, Playable tag, multiplier and minimum. Blank rarity and **Any tag** match all values. Move specific rules above broader rules using the arrows. The first matching rule applies to each finish’s own quote. Rules are identified by position.
 4. Preview a card and optionally simulate its Playable tag. Each suggestion is the larger of the minimum and the starting amount times the multiplier, rounded once to the nearest cent with half cents rounded up. For example, 0.35 × 1.5 gives 0.53.
 5. Save to update the private grid and card details. Older finish-specific rules keep their existing scope until you save a new draft. Review their order before saving because the new rules cover all finishes.
@@ -28,7 +28,7 @@ All `/api/selling-prices` endpoints require an active account; the server derive
 | --- | --- | --- |
 | GET | `/` | Returns the toggle, selected currency mode, ordered rules and Playable card IDs |
 | PUT | `/visibility` | `{ show }` |
-| PUT | `/rules` | `{ currencyMode, fxRate, rules }` (`fxRate: null` for `direct` and `open`) |
+| PUT | `/rules` | `{ currencyMode, currencyCode, fxRate, rules }` (use `custom` with a three-letter code and positive rate, `fx` for SGD conversion, or `direct` with a null rate) |
 | PUT | `/playable` | `{ cardIds, playable }` (1–200 card IDs, applies as one batch) |
 
-Generate Prisma Client and apply the normal migration chain before starting the updated server. `server/prisma/migrations/20261212000000_private_selling_prices/migration.sql` creates two private tables with cascading foreign keys; it does not backfill or change existing settings, cards, quotes, listings, or history.
+Generate Prisma Client and apply the normal migration chain before starting the updated server. The custom currency migration adds a nullable currency code. Existing SGD settings are unchanged. Any saved open-currency settings become USD at a rate of 1 to preserve the numeric prices.

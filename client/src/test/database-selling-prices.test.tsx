@@ -125,7 +125,7 @@ it("reorders and edits draft rules without changing the live grid until save", a
   expect(editor.getByText("S$0.48")).toBeInTheDocument();
   expect(screen.getByText("S$0.36")).toBeInTheDocument();
   await user.click(editor.getByRole("button", { name: "Save rules" }));
-  expect(api.saveRules).toHaveBeenCalledWith({ currencyMode: "direct", fxRate: null, rules: [{ rarity: "Common", playable: null, multiplier: 4, minimumSgd: 0 }, { rarity: null, playable: null, multiplier: 3, minimumSgd: 0 }] }, session, expect.any(AbortSignal));
+  expect(api.saveRules).toHaveBeenCalledWith({ currencyMode: "direct", currencyCode: null, fxRate: null, rules: [{ rarity: "Common", playable: null, multiplier: 4, minimumSgd: 0 }, { rarity: null, playable: null, multiplier: 3, minimumSgd: 0 }] }, session, expect.any(AbortSignal));
   expect(screen.getByText("S$0.48")).toBeInTheDocument();
   expect(screen.queryByText("S$0.36")).not.toBeInTheDocument();
 });
@@ -174,7 +174,7 @@ it("keeps the preferred currency as a secondary quote while selling prices are o
   expect(screen.queryByText("Suggested SGD")).not.toBeInTheDocument();
 });
 
-it("keeps failed edits in the modal, then saves a symbol-free suggestion", async () => {
+it("keeps failed edits in the modal, then saves a converted suggestion", async () => {
   api.get.mockResolvedValue({ ...base, show: true });
   api.saveRules.mockRejectedValueOnce(new Error("Please retry"));
   const user = userEvent.setup();
@@ -182,16 +182,20 @@ it("keeps failed edits in the modal, then saves a symbol-free suggestion", async
   await user.click(await screen.findByRole("button", { name: "Edit selling price rules" }));
   const modal = within(screen.getByRole("dialog", { name: "Selling price rules" }));
   await user.click(modal.getByText("Add rule"));
-  await user.selectOptions(modal.getByLabelText("Currency mode"), "open");
-  expect(modal.getByLabelText("Minimum")).toBeVisible();
-  expect(modal.getByText("0.12")).toBeVisible();
+  await user.selectOptions(modal.getByLabelText("Currency mode"), "custom");
+  await user.type(modal.getByLabelText("Currency code"), "myr");
+  expect(modal.getByLabelText("Minimum MYR")).toBeVisible();
+  await user.click(modal.getByText("Save rules"));
+  expect(api.saveRules).not.toHaveBeenCalled();
+  await user.type(modal.getByLabelText("Conversion rate"), "4.5");
+  expect(modal.getByText("MYR 0.54")).toBeVisible();
   await user.click(modal.getByText("Save rules"));
   expect(modal.getByRole("alert")).toHaveTextContent("Please retry");
   await user.click(modal.getByText("Save rules"));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(screen.getByText("0.12")).toBeVisible();
+  expect(screen.getByText("MYR 0.54")).toBeVisible();
   expect(screen.getByText("US$0.12")).toBeVisible();
-  expect(api.saveRules.mock.calls[1][0]).toMatchObject({currencyMode:"open", fxRate:null});
+  expect(api.saveRules.mock.calls[1][0]).toMatchObject({currencyMode:"custom", currencyCode:"MYR", fxRate:4.5});
 });
 
 it("keeps legacy finish pricing intact when the draft is cancelled", async () => {

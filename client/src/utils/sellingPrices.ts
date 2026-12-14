@@ -11,7 +11,8 @@ export type SellingRule = {
   minimumSgd: number;
 };
 export type SellingRuleSettings = {
-  currencyMode: "direct" | "fx" | "open";
+  currencyMode: "direct" | "fx" | "custom";
+  currencyCode?: string | null;
   fxRate: number | null;
   rules: SellingRule[];
 };
@@ -60,7 +61,7 @@ export function sellingPriceRows(card: Pick<Card, "foilTypes" | "prices" | "rari
       (rule.rarity === null || rule.rarity.toLowerCase() === card.rarity.toLowerCase()) &&
       (rule.finish == null || rule.finish === finish) &&
       (rule.playable === null || rule.playable === playable));
-    const factor = settings.currencyMode === "fx" ? settings.fxRate : 1;
+    const factor = settings.currencyMode === "direct" ? 1 : settings.fxRate;
     const floor = rule ? minimumSgdCents(rule.minimumSgd) : null;
     const cents = marketUsd !== null && rule && factor !== null && floor !== null
       ? suggestedCents(marketUsd, factor, rule.multiplier, floor) : null;

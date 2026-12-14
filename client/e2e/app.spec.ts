@@ -289,11 +289,22 @@ test("private selling prices preserve the USD quote and persist on mobile", asyn
   await expect(page.getByText("S$0.53")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole("button", { name: "Edit selling price rules" }).click();
-  await modal.getByLabel("Currency mode").selectOption("open");
+  await modal.getByLabel("Currency mode").selectOption("custom");
+  await modal.getByLabel("Currency code").fill("myr");
+  await modal.getByLabel("Conversion rate").fill("4.5");
+  await expect(preview.getByText("MYR 2.36")).toBeVisible();
+  expect(await modal.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await modal.getByRole("button", { name: "Save rules" }).click();
   await expect(modal).toHaveCount(0);
   await page.reload();
-  await expect(page.getByText("0.53", { exact: true })).toBeVisible();
+  await expect(page.getByText("MYR 2.36", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit selling price rules" }).click();
+  await expect(modal.getByLabel("Currency code")).toHaveValue("MYR");
+  await expect(modal.getByLabel("Conversion rate")).toHaveValue("4.5");
+  await page.keyboard.press("Escape");
+  await page.getByText("Mickey Mouse").first().click();
+  await expect(page.getByRole("heading", { name: "Mickey Mouse" })).toBeVisible();
+  await expect(page.getByText("MYR 2.36", { exact: true })).toHaveCount(2);
 });
 
 test("legacy tab logout revokes the new private workspace live and on reload", async ({ page, context }) => {
