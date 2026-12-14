@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import type { SellingPriceSettings } from "../utils/sellingPrices";
 
 const api = vi.hoisted(() => ({
   user: null as { id: string; username: string } | null,
-  get: vi.fn(), setVisibility: vi.fn(), saveRules: vi.fn(), setPlayable: vi.fn(),
+  get: vi.fn(), setVisibility: vi.fn(), saveRules: vi.fn(), setPlayable: vi.fn(), clearPlayables: vi.fn(),
 }));
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: api.user, session: api.user ? session : null }) }));
 vi.mock("../components/FilterBar", () => ({ default: () => null }));
@@ -24,7 +24,7 @@ vi.mock("../services/api", () => ({
 const account = (id: string) => ({ id, username: id });
 const newSession = (user: ReturnType<typeof account>, id: number) => ({ user, id, token: `fixture-${id}`, signal: new AbortController().signal, isCurrent: () => true });
 let session: ReturnType<typeof newSession>;
-const base: SellingPriceSettings = { show: false, currencyMode: "direct", fxRate: null, rules: [], playableCardIds: [] };
+const base: SellingPriceSettings = { show: false, currencyMode: "direct", fxRate: null, rules: [], playableCardIds: [], playableFamilyCount: 0 };
 const toggle = () => screen.getByRole("checkbox", { name: "Show my selling prices" });
 const page = () => <MemoryRouter><DatabasePage /></MemoryRouter>;
 beforeEach(() => {
@@ -37,9 +37,15 @@ beforeEach(() => {
   api.get.mockResolvedValue(base);
   api.setVisibility.mockImplementation(async show => ({ show }));
   api.saveRules.mockImplementation(async settings => settings);
-  api.setPlayable.mockImplementation(async (cardIds, playable) => ({ cardIds, playable }));
+  api.setPlayable.mockImplementation(async (_, playable) => ({
+    playableCardIds: playable ? ["one", "two"] : [], playableFamilyCount: playable ? 1 : 0,
+  }));
+  api.clearPlayables.mockResolvedValue({ playableCardIds: [], playableFamilyCount: 0 });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 it("keeps guest browsing unchanged, including not calling private APIs", async () => {
   api.user = null;
@@ -47,6 +53,8 @@ it("keeps guest browsing unchanged, including not calling private APIs", async (
   expect(await screen.findByText("$0.12")).toBeInTheDocument();
   expect(screen.queryByLabelText("Show my selling prices")).not.toBeInTheDocument();
   expect(api.get).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText("Playability")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Star all printings/ })).not.toBeInTheDocument();
 });
 
 it("persists the toggle and never shows another account's previous state", async () => {
@@ -77,7 +85,7 @@ it("persists the toggle and never shows another account's previous state", async
   expect(toggle()).not.toBeChecked();
 });
 
-it("previews a draft preset, saves edited currency mode and applies explicit bulk tags", async () => {
+it("previews a draft preset, saves edited currency mode and reprices all related printings", async () => {
   api.get.mockResolvedValue({ ...base, show: true });
   localStorage.setItem("collectorRateQuote", JSON.stringify({ currency: "EUR", usdRate: 2, date: new Date().toISOString() }));
   const user = userEvent.setup();
@@ -93,17 +101,12 @@ it("previews a draft preset, saves edited currency mode and applies explicit bul
   expect(api.saveRules).toHaveBeenCalledWith(expect.objectContaining({ currencyMode: "fx", fxRate: 1.25, rules: expect.any(Array) }), session, expect.any(AbortSignal));
   expect(screen.getByText("US$0.12")).toBeInTheDocument();
   expect(screen.getByText("S$0.50")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Manage Playable tags" }));
-  await user.click(screen.getByLabelText(/Select Mickey .* for Playable tagging/));
-  await user.click(screen.getByLabelText(/Select Minnie .* for Playable tagging/));
-  expect(screen.getByText("2 selected: Mickey · 1, Minnie · 2")).toBeInTheDocument();
-  expect(api.setPlayable).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "Mark selected Playable" }));
-  expect(api.setPlayable).toHaveBeenCalledWith(["one", "two"], true, session, expect.any(AbortSignal));
+  await user.click(screen.getByRole("button", { name: /Star all printings of Mickey/ }));
+  expect(api.setPlayable).toHaveBeenCalledWith(["one"], true, session, expect.any(AbortSignal));
   expect(screen.getByText("S$3.50")).toBeInTheDocument();
-  expect(screen.queryByText("Playable common")).not.toBeInTheDocument();
-  await user.click(screen.getByLabelText(/Select Minnie .* for Playable tagging/));
-  await user.click(screen.getByRole("button", { name: "Remove selected tags" }));
+  expect(screen.getByText(/1 Playable · 2 printings/)).toBeVisible();
+  expect(screen.getAllByRole("button", { pressed: true, name: /Unstar all printings/ })).toHaveLength(2);
+  await user.click(screen.getByRole("button", { name: /Unstar all printings of Minnie/ }));
   expect(api.setPlayable).toHaveBeenLastCalledWith(["two"], false, session, expect.any(AbortSignal));
   expect(screen.queryByText("S$3.50")).not.toBeInTheDocument();
 });
@@ -219,4 +222,30 @@ it("keeps legacy finish pricing intact when the draft is cancelled", async () =>
   expect(api.saveRules).not.toHaveBeenCalled();
   expect(screen.queryByText("S$0.24")).not.toBeInTheDocument();
   expect(screen.queryByText("Old foil rule")).not.toBeInTheDocument();
+});
+
+it("confirms account-wide clearing with prices hidden and retains stars after failed writes", async () => {
+  const user = userEvent.setup();
+  api.get.mockResolvedValue({ ...base, playableCardIds: ["one", "two"], playableFamilyCount: 1 });
+  render(page());
+  const clear = await screen.findByRole("button", { name: "Clear all Playables" });
+  expect(toggle()).not.toBeChecked();
+  await user.selectOptions(screen.getByLabelText("Playability"), "yes");
+  await user.click(clear);
+  await user.click(screen.getByText("Cancel"));
+  expect(api.clearPlayables).not.toHaveBeenCalled();
+  api.clearPlayables.mockRejectedValueOnce(new Error("Try again"));
+  await user.click(clear);
+  const dialog = within(screen.getByRole("dialog", { name: "Clear all Playables?" }));
+  expect(dialog.getByText("1 Playable · 2 printings")).toBeVisible();
+  await user.click(dialog.getByText("Clear all stars"));
+  expect(dialog.getByRole("alert")).toHaveTextContent("Try again");
+  expect(screen.getAllByRole("button", { name: /Unstar all/ })).toHaveLength(2);
+  await user.click(dialog.getByText("Clear all stars"));
+  expect(api.clearPlayables).toHaveBeenCalledWith(session, expect.any(AbortSignal));
+  expect(clear).toBeDisabled();
+  expect(screen.getByLabelText("Playability")).toHaveValue("");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getAllByRole("button", { name: /Star all/ })).toHaveLength(2);
+  expect(api.saveRules).not.toHaveBeenCalled();
 });

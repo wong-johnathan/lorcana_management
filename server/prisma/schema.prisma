@@ -10,6 +10,7 @@ datasource db {
 model Card {
   id               String    @id @default(cuid())
   externalId       Int       @unique
+  playableFamily   String
   tcgPlayerId      Int?
   cardTraderUrl    String?
   cardmarketUrl    String?
@@ -46,6 +47,7 @@ model Card {
   retentionOverrides      CardRetentionOverride[]
   playableTags            UserPlayableCard[]
 
+  @@index([playableFamily])
   @@index([name])
   @@index([color])
   @@index([inkCost])

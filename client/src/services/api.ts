@@ -30,7 +30,7 @@ import type {
   InventoryOperation, InventoryBulkAction, InventoryPreview, InventoryPreviewCommit,
 } from "../types/inventoryHistory";
 
-import type { SellingPriceSettings, SellingRuleSettings } from "../utils/sellingPrices";
+import type { PlayableSummary, SellingPriceSettings, SellingRuleSettings } from "../utils/sellingPrices";
 import { readSessionRecord, readToken, type AuthSession } from "./authSession";
 
 const API_BASE = "/api";
@@ -119,15 +119,18 @@ export const sellingPrices = {
   saveRules: (settings: SellingRuleSettings, session: AuthSession, signal: AbortSignal) => request<SellingRuleSettings>("/selling-prices/rules", {
     method: "PUT", body: JSON.stringify(settings), signal,
   }, session),
-  setPlayable: (cardIds: string[], playable: boolean, session: AuthSession, signal: AbortSignal) => request<{ cardIds: string[]; playable: boolean }>("/selling-prices/playable", {
+  setPlayable: (cardIds: string[], playable: boolean, session: AuthSession, signal: AbortSignal) => request<PlayableSummary>("/selling-prices/playable", {
     method: "PUT", body: JSON.stringify({ cardIds, playable }), signal,
+  }, session),
+  clearPlayables: (session: AuthSession, signal: AbortSignal) => request<PlayableSummary>("/selling-prices/playable", {
+    method: "DELETE", signal,
   }, session),
 };
 
 export const cards = {
-  list: (params?: Record<string, string>) => {
+  list: (params?: Record<string, string>, session?: AuthSession) => {
     const query = params ? "?" + new URLSearchParams(params).toString() : "";
-    return request<PaginatedCards>(`/cards${query}`);
+    return request<PaginatedCards>(`/cards${query}`, {}, session);
   },
   get: (id: string) => request<Card>(`/cards/${id}`),
   priceMovers: (params?: { window?: PriceMoverWindow; type?: PriceMoverType; variant?: string; rarity?: string; set?: string; field?: PriceMoverField; limit?: number; minPrevPrice?: string; minCurrentPrice?: string; minChangePercent?: string }) => {

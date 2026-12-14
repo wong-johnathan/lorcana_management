@@ -1,3 +1,4 @@
+import { familyTitle } from "../src/services/playableFamilies.js";
 import { PrismaClient } from "@prisma/client";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -17,7 +18,7 @@ export async function seedSupplementalPromos() {
   for (const { productId, groupId, ...row } of rows) {
     if (canonical.has(productId)) continue;
     const externalId = -productId;
-    const data = { ...row, tcgPlayerId: productId, setCode: "PROMO-" + groupId, collectorNumber: /^\d+$/.test(row.cardNumber) ? Number(row.cardNumber) : null };
+    const data = { ...row, playableFamily: familyTitle(externalId, row.cardType, row.name, row.subtitle), tcgPlayerId: productId, setCode: "PROMO-" + groupId, collectorNumber: /^\d+$/.test(row.cardNumber) ? Number(row.cardNumber) : null };
     await db.card.upsert({ where: { externalId }, create: { externalId, ...data }, update: data });
     added++;
   }

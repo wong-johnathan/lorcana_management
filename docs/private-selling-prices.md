@@ -14,7 +14,11 @@ The optional preset replaces the draft. It uses a 0.50 floor for Common cards, �
 
 ## Apply Playable tags
 
-Use **Mark Playable** in a card's Database detail, or **Manage Playable tags** to select and review up to 200 cards before marking or untagging them together. The bulk selection is kept when you filter while tag mode is open. Tags are explicit, private, and attached to a catalog card (all its finishes), not inferred from ownership, deck lists, or card stats.
+Sign in and tap the star on a Database card or in its details, even with selling prices hidden. A gold star marks every printing of that card as Playable for your account. Tap any of those stars to remove the tag from the whole group. Each printing and finish keeps its own market quote.
+
+The Database shows both the number of distinct Playables and the number of catalog printings they cover. Choose **Playable only** or **Non-playable only** to filter the full catalog alongside your other filters.
+
+To start over, choose **Clear all Playables**, review the account totals, then confirm **Clear all stars**. This includes cards hidden by filters. Your inventory, selling rules and other users’ stars stay unchanged.
 
 ## Quotes and missing data
 
@@ -26,9 +30,15 @@ All `/api/selling-prices` endpoints require an active account; the server derive
 
 | Method | Path under `/api/selling-prices` | Body |
 | --- | --- | --- |
-| GET | `/` | Returns the toggle, selected currency mode, ordered rules and Playable card IDs |
+| GET | `/` | Returns the toggle, selected currency mode, ordered rules and the Playable summary (`playableFamilyCount` and expanded `playableCardIds`) |
 | PUT | `/visibility` | `{ show }` |
 | PUT | `/rules` | `{ currencyMode, currencyCode, fxRate, rules }` (use `custom` with a three-letter code and positive rate, `fx` for SGD conversion, or `direct` with a null rate) |
-| PUT | `/playable` | `{ cardIds, playable }` (1–200 card IDs, applies as one batch) |
+| PUT | `/playable` | `{ cardIds, playable }` (1–200 card IDs, applies to whole families and returns the updated summary) |
+| DELETE | `/playable` | Clears the signed-in user’s stars and returns the empty summary |
+
+Signed-in clients can filter `GET /api/cards` with `playable=yes` or `playable=no` before pagination.
 
 Generate Prisma Client and apply the normal migration chain before starting the updated server. The custom currency migration adds a nullable currency code. Existing SGD settings are unchanged. Any saved open-currency settings become USD at a rate of 1 to preserve the numeric prices.
+
+
+The Playable families migration groups existing tags by card type and full title, including subtitle. Full catalog syncs also follow reprint, variant and promo links, including renamed editions. Existing stars automatically cover newly synced members of the same family.
