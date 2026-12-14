@@ -271,7 +271,7 @@ test("private selling prices preserve the USD quote and persist on mobile", asyn
   const modal = page.getByRole("dialog", { name: "Selling price rules" });
   await expect(modal).toBeVisible();
   expect(await modal.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  const floor = page.getByLabel(/Minimum SGD/).first();
+  const floor = page.getByLabel(/Minimum cost/).first();
   await floor.fill("1.005");
   await expect(page.getByText("Use whole cents (e.g. 1.01).")).toBeVisible();
   await page.getByRole("button", { name: "Save rules" }).click();
@@ -300,6 +300,7 @@ test("private selling prices preserve the USD quote and persist on mobile", asyn
   await expect(page.getByText("MYR 2.36", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Edit selling price rules" }).click();
   await expect(modal.getByLabel("Currency code")).toHaveValue("MYR");
+  await expect(modal.getByLabel("Minimum MYR").first()).toBeVisible();
   await expect(modal.getByLabel("Conversion rate")).toHaveValue("4.5");
   await page.keyboard.press("Escape");
   await page.getByText("Mickey Mouse").first().click();

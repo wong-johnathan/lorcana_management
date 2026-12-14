@@ -42,7 +42,7 @@ export function SellingPriceRuleEditor({ settings, cards, playableIds, saving, s
   const sample = cards.find(card => card.id === previewId) ?? cards[0];
   const custom = mode === "custom";
   const validCode = /^[A-Z]{3}$/.test(code);
-  const currency = custom ? (validCode ? code : "") : "SGD";
+  const minimumLabel = custom && validCode ? `Minimum ${code}` : "Minimum cost";
   const fxRate = mode === "direct" ? null : Number(custom ? customRate : rate);
   const validFx = (!custom || validCode) && (fxRate === null || (fxRate >= 0.000001 && fxRate <= (custom ? 1_000_000_000 : 1000)));
   const invalidMinimum = (row: RuleDraft) => minimumSgdCents(row.minimumSgd) === null;
@@ -118,7 +118,7 @@ export function SellingPriceRuleEditor({ settings, cards, playableIds, saving, s
                     <option value="">Any tag</option><option value="true">Tagged Playable</option><option value="false">Not tagged</option>
                   </select></label>
                   <label>Multiplier<input className={fieldClass} type="number" min="0" max="1000" step="any" required value={row.multiplier} onChange={event => update(i, { multiplier: event.target.value })} /></label>
-                  <label>Minimum{currency && ` ${currency}`}<input className={fieldClass} type="number" min="0" max="1000000" step="0.01" required value={row.minimumSgd} aria-invalid={invalidMinimum(row)} onChange={event => update(i, { minimumSgd: event.target.value })} />
+                  <label>{minimumLabel}<input className={fieldClass} type="number" min="0" max="1000000" step="0.01" required value={row.minimumSgd} aria-invalid={invalidMinimum(row)} onChange={event => update(i, { minimumSgd: event.target.value })} />
                     {invalidMinimum(row) && <span className="text-xs text-red-300">Use whole cents (e.g. 1.01).</span>}
                   </label>
                 </div>
