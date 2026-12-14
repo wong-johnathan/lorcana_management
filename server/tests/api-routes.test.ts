@@ -20,10 +20,6 @@ vi.mock("../src/services/objectStorage.js", () => ({
   LOCAL_UPLOAD_ROOT: "/tmp/lorcana-profile-test-uploads",
 }));
 
-vi.mock("../src/services/analysis.js", () => ({
-  analyzeCardMarket: vi.fn().mockResolvedValue('{"summary":"ok","fullAnalysis":"ok"}'),
-}));
-
 vi.mock("../src/services/cardSync.js", () => ({
   fetchAndSaveRemote: vi.fn(),
   seedFromLocal: vi.fn(),
@@ -39,7 +35,6 @@ vi.mock("../src/services/priceSync.js", () => ({
 import { createApp } from "../src/app.js";
 import { signToken } from "../src/middleware/auth.js";
 import { prismaMock, resetPrismaMock } from "./prismaMock";
-import { analyzeCardMarket } from "../src/services/analysis.js";
 import { fetchAndSaveRemote, seedFromLocal, upsertCards } from "../src/services/cardSync.js";
 import { fetchPriceGroups, getLatestPriceSnapshotRun, syncGroupPrices } from "../src/services/priceSync.js";
 import { resetSyncStatuses } from "../src/routes/sync.js";
@@ -356,7 +351,7 @@ describe("cards routes", () => {
     prismaMock.card.count.mockResolvedValueOnce(1);
 
     const res = await auth(request(app).get("/api/cards")
-      .query({ search: "Mickey", color: "Amber,Ruby", set: "The First Chapter", rarity: "Legendary", type: "Hero", character: "Mickey", cardType: "Character", ownership: "owned", analyzed: "yes", sort: "price_desc", priceVariant: "Foil", priceStatus: "priced", priceField: "lowPrice", page: "2", limit: "20" }))
+      .query({ search: "Mickey", color: "Amber,Ruby", set: "The First Chapter", rarity: "Legendary", type: "Hero", character: "Mickey", cardType: "Character", ownership: "owned", sort: "price_desc", priceVariant: "Foil", priceStatus: "priced", priceField: "lowPrice", page: "2", limit: "20" }))
       .expect(200);
 
     expect(res.body.pagination).toEqual({ page: 2, limit: 20, total: 1, totalPages: 1 });
@@ -370,7 +365,6 @@ describe("cards routes", () => {
         types: { hasSome: ["Hero"] },
         character: { contains: "Mickey", mode: "insensitive" },
         cardType: "Character",
-        analysis: { status: "completed" },
         id: { in: ["card_1"] },
       }),
     }));
@@ -380,7 +374,7 @@ describe("cards routes", () => {
     prismaMock.inventoryEntry.findMany.mockResolvedValueOnce([{ cardId: "owned" }]);
     prismaMock.card.findMany.mockResolvedValueOnce([]);
     prismaMock.card.count.mockResolvedValueOnce(0);
-    await auth(request(app).get("/api/cards").query({ ownership: "not_owned", analyzed: "no", priceVariant: "Foil", priceStatus: "missing", page: "0", limit: "999" }))
+    await auth(request(app).get("/api/cards").query({ ownership: "not_owned", priceVariant: "Foil", priceStatus: "missing", page: "0", limit: "999" }))
       .expect(200)
       .expect((res) => expect(res.body.pagination.limit).toBe(100));
 
@@ -1195,47 +1189,11 @@ describe("cards routes", () => {
     });
   });
 
-  it("serves analysis states and handles legacy markdown", async () => {
-    prismaMock.cardAnalysis.findUnique.mockResolvedValueOnce(null);
-    await request(app).get("/api/cards/card_1/analysis").expect(404, { error: "No analysis found" });
-
-    prismaMock.cardAnalysis.findUnique.mockResolvedValueOnce({ status: "pending", createdAt: new Date("2026-01-01"), updatedAt: new Date("2026-01-02"), analysis: "{}" });
-    await request(app).get("/api/cards/card_1/analysis").expect(200).expect((res) => expect(res.body.status).toBe("pending"));
-
-    prismaMock.cardAnalysis.findUnique.mockResolvedValueOnce({ status: "completed", createdAt: new Date("2026-01-01"), updatedAt: new Date("2026-01-02"), analysis: "raw markdown" });
-    await request(app).get("/api/cards/card_1/analysis").expect(200).expect((res) => expect(res.body.fullAnalysis).toBe("raw markdown"));
-  });
-
-  it("requires auth for analysis triggers and restricts batch analysis to admin", async () => {
-    await request(app).post("/api/cards/card_1/analyze").expect(401);
-    prismaMock.card.findUnique.mockResolvedValueOnce(null);
-    await auth(request(app).post("/api/cards/missing/analyze")).expect(404, { error: "Card not found" });
-    prismaMock.card.findUnique.mockResolvedValueOnce(card());
-    prismaMock.cardAnalysis.upsert.mockResolvedValueOnce({});
-    await auth(request(app).post("/api/cards/card_1/analyze")).expect(200).expect((res) => expect(res.body.status).toBe("pending"));
-
-    await auth(request(app).post("/api/cards/analyze-batch"), otherToken).expect(403, { error: "Forbidden" });
-  });
-
-  it("handles analysis pending, batch status, admin batch, and failures", async () => {
-    await request(app).get("/api/cards/analyze-batch/status").expect(200).expect((res) => expect(res.body.status).toBe("idle"));
-
-    prismaMock.card.findMany.mockResolvedValueOnce([]);
-    await auth(request(app).post("/api/cards/analyze-batch")).expect(200, { status: "completed", message: "All cards already analyzed", total: 0 });
-
-    prismaMock.card.findMany.mockResolvedValueOnce([card()]);
-    prismaMock.cardAnalysis.upsert.mockResolvedValue({});
-    prismaMock.cardAnalysis.update.mockResolvedValue({});
-    await auth(request(app).post("/api/cards/analyze-batch")).expect(200).expect((res) => expect(res.body.total).toBe(1));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(analyzeCardMarket).toHaveBeenCalled();
-
-    prismaMock.card.findUnique.mockResolvedValueOnce(card());
-    prismaMock.cardAnalysis.findUnique.mockResolvedValueOnce({ status: "pending" });
-    await auth(request(app).post("/api/cards/card_1/analyze")).expect(409, { error: "Analysis already in progress" });
-
-    prismaMock.cardAnalysis.findUnique.mockRejectedValueOnce(new Error("db"));
-    await request(app).get("/api/cards/card_1/analysis").expect(500, { error: "Internal server error" });
+  it("does not expose retired card analysis endpoints", async () => {
+    await request(app).get("/api/cards/card_1/analysis").expect(404);
+    await auth(request(app).post("/api/cards/card_1/analyze")).expect(404);
+    await request(app).get("/api/cards/analyze-batch/status").expect(404);
+    await auth(request(app).post("/api/cards/analyze-batch")).expect(404);
   });
 });
 

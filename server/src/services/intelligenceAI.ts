@@ -1,6 +1,6 @@
 import { invalidResponse, providerJson, ResearchProviderError } from "./researchFailure.js";
 import { DEEPSEEK_CHAT_URL, deepseekChatOptions, aiSearchProvider, searchDeepSeek, effectiveAiConfiguration, type SearchProvider, type DeepSeekModel } from "./deepseek.js";
-import { parseSearxNGResults } from "./analysis.js";
+import { parseSearxNGResults } from "./searxng.js";
 import { INTELLIGENCE_RARITIES, type IntelCard, type MarketData, type Technical } from "./intelligenceMetrics.js";
 import type { InventoryVariant } from "./inventoryVariants.js";
 

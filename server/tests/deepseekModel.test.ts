@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiSearchProvider, deepseekChatOptions, deepseekQuery, searchDeepSeek } from "../src/services/deepseek.js";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
-const card = {name: "Elsa", subtitle: "Spirit", color: "Amethyst", rarity: "Enchanted", setName: "The First Chapter", setCode: "1", cardNumber: "1/204", inkCost: 8, cardType: "Character", types: [], abilities: ""};
-const completion = {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({summary:"Research complete",investmentScore:75})}}]})};
 describe("DeepSeek model and search configuration", () => {
   it("uses Pro and DeepSeek Search by default, supports Flash and SearXNG, and rejects unsupported settings", () => {
     vi.stubEnv("DEEPSEEK_MODEL", ""); vi.stubEnv("AI_SEARCH_PROVIDER", "");
@@ -32,21 +30,5 @@ describe("DeepSeek model and search configuration", () => {
     f.mockResolvedValueOnce({ok:true,json:async()=>({unexpected:[]})});await expect(searchDeepSeek("Lorcana")).rejects.toThrow(/invalid results/);
     f.mockResolvedValueOnce({ok:false,status:401});await expect(searchDeepSeek("Lorcana")).rejects.toThrow(/HTTP 401/);
     vi.stubEnv("DEEPSEEK_API_KEY","");await expect(searchDeepSeek("Lorcana")).rejects.toThrow(/not configured/);
-  });
-  it.each([{model:"deepseek-v4-pro",provider:"deepseek"},{model:"deepseek-flash",provider:"searxng"}])("applies the $model / $provider settings to legacy card analysis", async ({model,provider}) => {
-    vi.stubEnv("DEEPSEEK_API_KEY", "mock-key");vi.stubEnv("DEEPSEEK_MODEL",model);vi.stubEnv("AI_SEARCH_PROVIDER",provider);
-    vi.stubEnv("SEARXNG_URL", "https://search.test");vi.resetModules();
-    const { analyzeCardMarket } = await import("../src/services/analysis.js");
-    const f = vi.fn(async (url: string | URL, options?: RequestInit) => {
-      if (provider==="searxng"&&String(url).startsWith("https://search.test/")) return {ok:true,text:async()=>""};
-      if (provider==="deepseek"&&url==="https://api.deepseek.com/v1/tools/search"){
-        expect(JSON.parse(String(options?.body)).query).toContain('"1/204"');return {ok:true,json:async()=>({results:[]})};
-      }
-      expect(url).toBe("https://api.deepseek.com/chat/completions");expect(options?.headers).toMatchObject({Authorization:"Bearer mock-key"});
-      expect(JSON.parse(String(options?.body))).toMatchObject({model,thinking:{type:"disabled"},max_tokens:3500,response_format:{type:"json_object"}});
-      return completion;
-    });
-    vi.stubGlobal("fetch", f);
-    expect(JSON.parse(await analyzeCardMarket(card))).toMatchObject({summary:"Research complete",investmentScore:75});expect(f).toHaveBeenCalledTimes(4);
   });
 });

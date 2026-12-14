@@ -19,7 +19,6 @@ vi.mock("../services/api", () => ({
   ], pagination: { totalPages: 1 } }) },
   inventory: { list: async () => [] },
   sync: { refreshStatus: async () => ({ status: "idle" }), pricesStatus: async () => ({ status: "idle" }) },
-  analysis: {},
 }));
 const account = (id: string) => ({ id, username: id });
 const newSession = (user: ReturnType<typeof account>, id: number) => ({ user, id, token: `fixture-${id}`, signal: new AbortController().signal, isCurrent: () => true });

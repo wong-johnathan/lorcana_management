@@ -14,13 +14,9 @@ import {
 } from "../src/routes/inventory.js";
 import { compareNullableNumber, marketPriceForVariant as publicMarketPriceForVariant } from "../src/routes/public.js";
 import {
-  buildPriceSection,
-  extractPricesFromSnippet,
-  isCardPromo,
-  isDifferentVariant,
   parseSearxNGResults,
   stripHtml,
-} from "../src/services/analysis.js";
+} from "../src/services/searxng.js";
 import {
   parseCollectorNumber,
   parseData,
@@ -116,28 +112,6 @@ describe("server pure helpers", () => {
     const fallback = `<h2><a href="https://example.com/f">Fallback &#39;Title&#39;</a></h2><h2><a href="/search">SearXNG</a></h2>`;
     expect(parseSearxNGResults(fallback)).toEqual([{ title: "Fallback 'Title'", url: "https://example.com/f", content: "" }]);
     expect(stripHtml("<b>A&amp;B</b>&nbsp;&quot;x&quot;")).toBe('A&B "x"');
-  });
-
-  it("extracts unique snippet prices and disambiguates promo variants", () => {
-    expect(extractPricesFromSnippet("$1.00 $1.00 $2 - $3 $4.50 to $6.75 $1,234.00")).toEqual([
-      "$1.00",
-      "$2 - $3",
-      "$4.50 to $6.75",
-      "$1,234.00",
-    ]);
-    expect(isCardPromo("6/C2 • EN • P1", "Promo Set")).toBe(true);
-    expect(isCardPromo("69/204 • EN • 1", "The First Chapter")).toBe(false);
-    expect(isDifferentVariant("challenge promo sold", "Elsa", "69/204 • EN • 1", false)).toBe(true);
-    expect(isDifferentVariant("exact 69/204 sold", "Elsa", "69/204 • EN • 1", false)).toBe(false);
-    expect(isDifferentVariant("challenge promo sold", "Elsa", "6/C2 • EN • P1", true)).toBe(false);
-  });
-
-  it("builds compact prompt price sections", () => {
-    expect(buildPriceSection([null])).toBe("No price data found from any source.");
-    expect(buildPriceSection([{ source: "eBay", url: "https://e", prices: ["$1", "$2"], rawSnippet: "x".repeat(350) }]))
-      .toContain("Prices found in search snippets: $1, $2");
-    expect(buildPriceSection([{ source: "TCGPlayer", url: "", prices: [], rawSnippet: "none" }]))
-      .toContain("No specific prices found in search snippets.");
   });
 
   it("parses LorcanaJSON data and card numbers", () => {

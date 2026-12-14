@@ -133,9 +133,6 @@ async function mockApi(page: Page) {
         },
       });
     }
-    if (path === "/api/cards/card_1/analysis") {
-      return route.fulfill({ status: 404, json: { status: "none" } });
-    }
     if (path === "/api/cards/card_1/price-history") {
       return route.fulfill({
         json: {

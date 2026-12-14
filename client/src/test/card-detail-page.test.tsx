@@ -3,21 +3,15 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import CardDetailPage from "../pages/CardDetailPage";
 
-const { cardsGetMock, priceHistoryMock, analysisGetMock, analysisAnalyzeMock } = vi.hoisted(() => ({
+const { cardsGetMock, priceHistoryMock } = vi.hoisted(() => ({
   cardsGetMock: vi.fn(),
   priceHistoryMock: vi.fn(),
-  analysisGetMock: vi.fn(),
-  analysisAnalyzeMock: vi.fn(),
 }));
 
 vi.mock("../services/api", () => ({
   cards: {
     get: cardsGetMock,
     priceHistory: priceHistoryMock,
-  },
-  analysis: {
-    get: analysisGetMock,
-    analyze: analysisAnalyzeMock,
   },
 }));
 
@@ -79,11 +73,8 @@ describe("CardDetailPage", () => {
   beforeEach(() => {
     cardsGetMock.mockReset();
     priceHistoryMock.mockReset();
-    analysisGetMock.mockReset();
-    analysisAnalyzeMock.mockReset();
     cardsGetMock.mockResolvedValue(card);
     priceHistoryMock.mockResolvedValue(historyResponse);
-    analysisGetMock.mockRejectedValue(new Error("No analysis"));
   });
 
   it.each(["Iconic","Enchanted","Special","Promo","Epic","Legendary","Common"])("only links premium research for signed-in users (%s)", async (rarity) => {
