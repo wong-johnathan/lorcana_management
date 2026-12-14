@@ -38,7 +38,7 @@ describe("FilterBar", () => {
     fireEvent.change(screen.getByPlaceholderText("Search by name..."), { target: { value: "Elsa" } });
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ search: "Elsa", rarity: "Common", ownership: "owned" }));
 
-    await userEvent.selectOptions(screen.getAllByRole("combobox")[3], "not_owned");
+    await userEvent.selectOptions(screen.getByDisplayValue("Owned"), "not_owned");
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ ownership: "not_owned" }));
 
     await userEvent.selectOptions(screen.getByDisplayValue("Card Type"), "Character");
@@ -86,9 +86,8 @@ describe("FilterBar", () => {
     await userEvent.click(screen.getByLabelText("Princess"));
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ type: "Princess" }));
 
-    await userEvent.selectOptions(screen.getAllByRole("combobox")[1], "yes");
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ analyzed: "yes" }));
-    await userEvent.selectOptions(screen.getAllByRole("combobox")[2], "price_asc");
+    expect(screen.queryByText("AI Analysis")).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByDisplayValue("Sort: Default"), "price_asc");
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "price_asc" }));
   });
 

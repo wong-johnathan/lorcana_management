@@ -14,9 +14,7 @@ export default defineConfig({
       include: ["src/**/*.ts"],
       exclude: [
         "src/index.ts",
-        // External AI prompt/orchestration and background sync are covered by
-        // boundary tests; keep hard coverage gates on deterministic app code.
-        "src/services/analysis.ts",
+        // Background sync is covered by boundary tests.
         "src/routes/sync.ts",
         "**/*.d.ts",
         "**/node_modules/**",

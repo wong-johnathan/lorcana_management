@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { availableInventoryVariants, isInventoryVariantAvailable, totalInventoryCount } from "../utils/cardVariants";
 import { formatTimeAgo } from "../utils/format";
-import { auth, cards, inventory, sync, settings, publicCollection, analysis, sellingPrices, profile as profileApi } from "../services/api";
+import { auth, cards, inventory, sync, settings, publicCollection, sellingPrices, profile as profileApi } from "../services/api";
 import { readSessionRecord, storeCredentials } from "../services/authSession";
 
 describe("client utility helpers", () => {
@@ -161,10 +161,6 @@ describe("API client wrapper", () => {
       profileApi.uploadPhoto({ dataUrl: "data:image/png;base64,AAAA", contentType: "image/png" }),
       profileApi.deletePhoto(),
       publicCollection.get("user_1", { rarity: "Common" }),
-      analysis.get("card_1"),
-      analysis.analyze("card_1"),
-      analysis.batchAnalyze(),
-      analysis.batchStatus(),
     ]);
     expect(fetchMock).toHaveBeenCalledWith("/api/cards?search=Mickey", expect.any(Object));
     expect(fetchMock).toHaveBeenCalledWith("/api/cards/price-movers?window=30d&type=volatile&variant=all&rarity=Enchanted&set=Attack+of+the+Vine&field=marketPrice&limit=25&minPrevPrice=5&minCurrentPrice=7.5&minChangePercent=25", expect.any(Object));

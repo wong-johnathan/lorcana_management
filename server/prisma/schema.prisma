@@ -42,7 +42,6 @@ model Card {
   collectorPlans          CollectorPlan[]
   collectorLedger         CollectorLedger[]
   inventoryEntries        InventoryEntry[]
-  analysis                CardAnalysis?
   prices                  CardPrice[]
   retentionOverrides      CardRetentionOverride[]
   playableTags            UserPlayableCard[]
@@ -240,16 +239,6 @@ model InventoryPreview {
   operation InventoryOperation? @relation(fields: [committedOperationId], references: [id], onDelete: Restrict)
 
   @@index([userId, createdAt])
-}
-
-model CardAnalysis {
-  id        String   @id @default(cuid())
-  cardId    String   @unique
-  card      Card     @relation(fields: [cardId], references: [id], onDelete: Cascade)
-  analysis  String
-  status    String   @default("completed")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
 }
 
 model CardPrice {

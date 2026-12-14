@@ -133,7 +133,7 @@ Operator access includes the catalog-health tool. The Collector workspace only s
 
 ### AI Market Intelligence (authenticated users)
 
-Open **Intelligence** after login. Research covers only Iconic, Enchanted, Special, Promo and Epic printings; the database and inventory still include every rarity. The four-tab workspace uses historical TCGCSV data, shared DeepSeek reports and existing SearXNG search evidence. Add optional `INTELLIGENCE_DAILY_CARDS=6` to your `.env` to change the number of scheduled premium card reports (0 disables automatic card research only). Operators can run **Analyse All Collectibles** on the Intelligence Overview, with persistent progress, pause, resume and cancel; the manual queue is independent of the daily limit. Both AI analysis paths default to **DeepSeek V4 Pro + DeepSeek Search**, using the existing `DEEPSEEK_API_KEY`. Optional `.env` settings `DEEPSEEK_MODEL=deepseek-flash` and `AI_SEARCH_PROVIDER=searxng` switch to the cheaper model or the existing SearXNG provider respectively (`SEARXNG_URL` is used only for SearXNG). Compose passes these variables to the server; after editing an existing deployment's compose/environment, recreate the server container to apply the override. Price-only tools remain available if the AI provider is not configured. See [AI Market Intelligence](docs/market-intelligence.md) for data methodology, research signals and limits.
+Open **Intelligence** after login. Research covers only Iconic, Enchanted, Special, Promo and Epic printings; the database and inventory still include every rarity. The four-tab workspace uses historical TCGCSV data, shared DeepSeek reports and existing SearXNG search evidence. Add optional `INTELLIGENCE_DAILY_CARDS=6` to your `.env` to change the number of scheduled premium card reports (0 disables automatic card research only). Operators can run **Analyse All Collectibles** on the Intelligence Overview, with persistent progress, pause, resume and cancel; the manual queue is independent of the daily limit. Market Intelligence defaults to **DeepSeek V4 Pro + DeepSeek Search**, using the existing `DEEPSEEK_API_KEY`. Optional `.env` settings `DEEPSEEK_MODEL=deepseek-flash` and `AI_SEARCH_PROVIDER=searxng` switch to the cheaper model or the existing SearXNG provider respectively (`SEARXNG_URL` is used only for SearXNG). Compose passes these variables to the server; after editing an existing deployment's compose/environment, recreate the server container to apply the override. Price-only tools remain available if the AI provider is not configured. See [AI Market Intelligence](docs/market-intelligence.md) for data methodology, research signals and limits.
 
 ## CI/CD
 
@@ -160,7 +160,7 @@ lorcana_management/
 │   ├── src/
 │   │   ├── routes/            # auth, cards, inventory, sync
 │   │   ├── middleware/        # JWT authentication
-│   │   └── services/          # cardSync (LorcanaJSON), price sync, analysis
+│   │   └── services/          # cardSync (LorcanaJSON), price sync, Market Intelligence
 │   ├── prisma/
 │   │   ├── schema.prisma      # Card, User, InventoryEntry
 │   │   ├── migrations/

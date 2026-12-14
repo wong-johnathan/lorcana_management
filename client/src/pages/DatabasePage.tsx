@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
-import { cards as cardsApi, inventory as inventoryApi, sync as syncApi, analysis as analysisApi } from "../services/api";
+import { cards as cardsApi, inventory as inventoryApi, sync as syncApi } from "../services/api";
 import { formatTimeAgo } from "../utils/format";
 import { useAuth } from "../context/AuthContext";
 import type { Card, InventoryEntry, MasterSetPriceField, SyncStatus } from "../types";
@@ -21,7 +21,6 @@ function filtersFromParams(params: URLSearchParams): Record<string, string> {
     "type",
     "cardType",
     "ownership",
-    "analyzed",
     "sort",
     "priceVariant",
     "priceStatus",
@@ -78,10 +77,6 @@ function DatabaseContent({ user }: { user: ReturnType<typeof useAuth>["user"] })
   const [priceSyncError, setPriceSyncError] = useState<string | null>(null);
   const cardSyncPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const priceSyncPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const [batchStatus, setBatchStatus] = useState<{
-    status: string; total: number; completed: number; failed: number; currentCard: string | null;
-  } | null>(null);
-  const batchPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   const cardId = searchParams.get("card");
@@ -273,43 +268,6 @@ function DatabaseContent({ user }: { user: ReturnType<typeof useAuth>["user"] })
     }
   };
 
-  const pollBatchStatus = useCallback(() => {
-    if (batchPollRef.current) return;
-    batchPollRef.current = setInterval(async () => {
-      try {
-        const s = await analysisApi.batchStatus();
-        setBatchStatus(s);
-        if (s.status !== "running") {
-          clearInterval(batchPollRef.current!);
-          batchPollRef.current = null;
-        }
-      } catch {
-        clearInterval(batchPollRef.current!);
-        batchPollRef.current = null;
-      }
-    }, 3000);
-  }, []);
-
-  useEffect(() => {
-    if (user?.username === "jw1005") {
-      analysisApi.batchStatus().then((s) => {
-        setBatchStatus(s);
-        if (s.status === "running") pollBatchStatus();
-      }).catch(() => {});
-    }
-    return () => { if (batchPollRef.current) clearInterval(batchPollRef.current); };
-  }, [user, pollBatchStatus]);
-
-  const handleBatchAnalyze = async () => {
-    try {
-      const res = await analysisApi.batchAnalyze();
-      setBatchStatus({ status: res.status, total: res.total, completed: 0, failed: 0, currentCard: null });
-      pollBatchStatus();
-    } catch (err) {
-      console.error("Batch analyze error:", err);
-    }
-  };
-
   const syncToUrl = useCallback((f: Record<string, string>) => {
     const params = new URLSearchParams();
     for (const [key, val] of Object.entries(f)) {
@@ -482,18 +440,6 @@ function DatabaseContent({ user }: { user: ReturnType<typeof useAuth>["user"] })
           {user && (
             <>
             <div className="flex items-center gap-2">
-              {user.username === "jw1005" && (
-                <button
-                  onClick={handleBatchAnalyze}
-                  disabled={batchStatus?.status === "running"}
-                  className="flex items-center gap-1.5 bg-purple-900/50 hover:bg-purple-800/50 border border-purple-700/50 disabled:opacity-50 text-sm px-3 py-1.5 rounded-md transition-colors text-purple-300"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9.75 3.104v5.714a2.25 2.25 0 01-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 014.5 0m0 0v5.714a2.25 2.25 0 00.659 1.591L19 14.5M14.25 3.104c.251.023.501.05.75.082M19 14.5l-2.47 2.47a2.25 2.25 0 01-1.591.659H9.061a2.25 2.25 0 01-1.591-.659L5 14.5m14 0V17a2 2 0 01-2 2H7a2 2 0 01-2-2v-2.5" />
-                  </svg>
-                  {batchStatus?.status === "running" ? "Analyzing..." : "Batch AI Analysis"}
-                </button>
-              )}
               <button
                 onClick={handleSync}
                 disabled={cardSyncStatus?.status === "running"}
@@ -559,32 +505,6 @@ function DatabaseContent({ user }: { user: ReturnType<typeof useAuth>["user"] })
             </svg>
             Prices syncing
             {priceSyncStatus.completedAt && <span>· last synced {formatTimeAgo(priceSyncStatus.completedAt)}</span>}
-          </div>
-        )}
-        {batchStatus && batchStatus.status !== "idle" && user?.username === "jw1005" && (
-          <div className="mb-2 text-sm bg-purple-900/20 border border-purple-700/30 px-3 py-2 rounded">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-purple-300 font-medium">
-                {batchStatus.status === "running" ? "Batch Analysis Running" : batchStatus.status === "completed" ? "Batch Analysis Complete" : "Batch Analysis Error"}
-              </span>
-              <span className="text-gray-400">
-                {batchStatus.completed + batchStatus.failed}/{batchStatus.total}
-              </span>
-            </div>
-            {batchStatus.total > 0 && (
-              <div className="w-full bg-gray-700 rounded-full h-2 mb-1">
-                <div
-                  className={`h-2 rounded-full transition-all ${batchStatus.status === "completed" ? "bg-green-500" : batchStatus.status === "error" ? "bg-red-500" : "bg-purple-500"}`}
-                  style={{ width: `${((batchStatus.completed + batchStatus.failed) / batchStatus.total) * 100}%` }}
-                />
-              </div>
-            )}
-            {batchStatus.currentCard && (
-              <div className="text-xs text-gray-400 truncate">Analyzing: {batchStatus.currentCard}</div>
-            )}
-            {batchStatus.failed > 0 && (
-              <div className="text-xs text-red-400">{batchStatus.failed} failed</div>
-            )}
           </div>
         )}
         <SellingPriceControls cards={cardList} />

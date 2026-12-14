@@ -18,7 +18,7 @@ This file is the high-signal working context for AI contributors. Keep it concis
 | ORM / DB | Prisma, PostgreSQL 16 | `server/prisma/` |
 | Auth | JWT + bcrypt, token stored in localStorage | `server/src/routes/auth.ts`, `client/src/context/AuthContext.tsx` |
 | Card source | LorcanaJSON local/remote sync | `server/data/allCards.json`, `server/src/services/cardSync.ts` |
-| Price source | tcgcsv.com bulk prices, plus AI market analysis | `server/src/services/priceSync.ts`, `server/src/services/analysis.ts` |
+| Price source | tcgcsv.com bulk prices | `server/src/services/priceSync.ts` |
 | Infra | Docker Compose, nginx, GitHub Actions | `docker-compose*.yml`, `nginx/`, `.github/workflows/ci.yml` |
 
 ## Runtime architecture
@@ -33,7 +33,7 @@ Browser React SPA
 External data paths:
   LorcanaJSON -> allCards.json -> Card table
   tcgcsv.com  -> TcgcsvPriceSnapshot history + CardPrice current cache -> displayPrice on Card
-  Search/SearXNG + DeepSeek -> CardAnalysis table
+  Search/SearXNG + DeepSeek -> MarketIntelligenceReport table
   Profile photos -> MinIO bucket -> https://minio.johnathanwwh.com/<bucket>/<key>
   Card artwork -> /api/card-images/:cardId -> MinIO card-image bucket, with Card.imageUrl fallback
 ```
@@ -41,7 +41,7 @@ External data paths:
 The API is mounted under `/api`:
 
 - `/api/auth` — register/login/config.
-- `/api/cards` — card database, filters, card detail, master-set estimates, market analysis, global TCGCSV price movers (`/price-movers`), and per-card TCGCSV price history (`/:id/price-history`) with variant/field/range controls, summary metrics, and empty reasons.
+- `/api/cards` — card database, filters, card detail, master-set estimates, global TCGCSV price movers (`/price-movers`), and per-card TCGCSV price history (`/:id/price-history`) with variant/field/range controls, summary metrics, and empty reasons.
   - Price history reports `rangeStart` (the first priced point inside the selected range), so `changeAmount`/`changePercent` describe the whole window rather than the last two snapshots — a flat final day must not report 0.00% while the range moved.
   - It also reports `earliestSourceUpdatedAt`, `latestSourceUpdatedAt`, and `availableDays` (the day span the card's stored history actually covers). The chart hides range buttons wider than `availableDays` and offers `All` instead, so a window with no history is never selectable.
 - `/api/card-images/:cardId` — app-controlled card artwork URL; serves MinIO/S3 cached copies when present, otherwise fetches `Card.imageUrl`, stores the image, updates card cache metadata, and falls back to the original URL on cache failure.
@@ -55,7 +55,7 @@ The API is mounted under `/api`:
 ### Public / shared surfaces
 
 - `/database` — searchable/paginated card database.
-  - Filters: search, color, set, rarity, subtype/type, character, card type, ownership, analysis status, price status/variant.
+  - Filters: search, color, set, rarity, subtype/type, character, card type, ownership, price status/variant.
   - Sorts by numeric set number, numeric collector number, card number, then name; price sort is also supported.
   - Card clicks open `CardDetail`; direct route `/database/:cardId` exists for full card detail.
 - `/master-set` — master-set cost calculator.
@@ -105,30 +105,25 @@ Typical mapping:
 - `Silver` -> Foil.
 - premium foil types such as `Lava`, `Magma`, `Satin`, `Lore`, `Glitter`, etc. -> Holofoil.
 
-### Card detail and market analysis
+### Card detail and Market Intelligence
 
-`CardDetail` is a full-screen modal used by database, inventory, master-set, and public collection flows. It shows large art, stats/abilities, current prices, a lightweight TCGCSV historical price chart, market links, collection counts, add controls when allowed, and AI market analysis state.
+`CardDetail` is a full-screen modal used by database, inventory, master-set, and public collection flows. It shows large art, stats/abilities, current prices, a lightweight TCGCSV historical price chart, market links, collection counts, add controls when allowed, and links to Intelligence for eligible printings.
 
 Market links use card name/subtitle/card number where appropriate:
 
 - eBay sold/live/auction queries include short card number.
 - TCGPlayer and Facebook queries use name/subtitle without card number.
 
-AI market analysis:
-
-- `GET /api/cards/:id/analysis` returns structured fields plus status.
-- `POST /api/cards/:id/analyze` starts per-card analysis.
-- `POST /api/cards/analyze-batch` is admin-only for selected high-value rarities.
-- Analysis data is stored as JSON text in `CardAnalysis.analysis` and rendered with markdown support on the client.
+Signed-in users can open [Market Intelligence](docs/market-intelligence.md) for premium card research. The Intelligence workspace also handles scheduled and operator bulk research.
 
 ## Data model summary
 
 Prisma models live in `server/prisma/schema.prisma`:
 
-- `Card` — Lorcana card metadata, original `imageUrl`, optional MinIO/S3 card-image cache metadata (`imageObjectKey`, `imageCachedAt`, `imageContentType`), LorcanaJSON external ID, optional TCGPlayer ID, display price, `foilTypes`, relations to prices/analysis/inventory.
+- `Card` — Lorcana card metadata, original `imageUrl`, optional MinIO/S3 card-image cache metadata (`imageObjectKey`, `imageCachedAt`, `imageContentType`), LorcanaJSON external ID, optional TCGPlayer ID, display price, `foilTypes`, relations to prices/inventory.
 - `CardPrice` — current per-card price rows by variant with low/mid/high/market prices.
 - `TcgcsvPriceSnapshotRun` / `TcgcsvPriceSnapshot` — daily historical TCGCSV price snapshots keyed by source build timestamp, product ID, and variant. These preserve prices even before LorcanaJSON maps a card to `tcgPlayerId`.
-- `CardAnalysis` — per-card AI market analysis with status and timestamps.
+- `MarketIntelligenceReport` and `MarketIntelligenceBulkJob` — shared research and operator job progress.
 - `User` — username, optional password hash / Google identity, verified email timestamp, public sharing flag.
 - `UserProfile` — optional public profile fields and profile image URL/object key.
 - `InventoryEntry` — one row per user/card with normal, foil, and holofoil counts.
@@ -143,16 +138,16 @@ High-level completed work in this repo:
 - Core React SPA + Express API + PostgreSQL/Prisma foundation.
 - JWT auth with configurable registration, token-expiry handling, and auth-gated routes.
 - LorcanaJSON card ingestion from local JSON and remote refresh.
-- Card database with rich filters, pagination, numeric set/card ordering, card detail modals, and price/analysis filters.
+- Card database with rich filters, pagination, numeric set/card ordering, card detail modals, and price filters.
 - Personal inventory CRUD with normal/foil/holofoil counts, value stats, CSV export, and wipe support.
 - Variant-aware inventory controls based on LorcanaJSON `foilTypes`.
 - tcgcsv bulk price sync with scheduled daily refresh at 21:00 UTC, startup freshness check, current-price cache updates, daily historical snapshot storage, a global `/market-movers` price movement leaderboard, and a CardDetail price-history chart backed by `TcgcsvPriceSnapshot`.
-- AI per-card market analysis and admin batch analysis for selected rarities.
+- Market Intelligence research and operator bulk jobs for selected rarities.
 - Public collection sharing with read-only database-style card grid.
 - Master-set cost calculator with variant/rarity selection, price-field selection, drilldown modals, and CSV export.
 - Production Docker Compose, nginx reverse proxy, GitHub Actions CI/CD, and DockerHub image publishing.
 - Old scanner flows were removed from this repo.
-- Marketplace, enquiry/messaging, in-app notifications, Extras for Sale listings, and profile trade references were removed end to end (code, routes, UI, tests, and tables) via the `20261010141500_remove_marketplace_and_messages` migration. The app is deliberately scoped to the card database, inventory, price tracking, AI analysis, and outbound links to TCGplayer/CardTrader/Cardmarket/eBay.
+- Marketplace, enquiry/messaging, in-app notifications, Extras for Sale listings, and profile trade references were removed end to end (code, routes, UI, tests, and tables) via the `20261010141500_remove_marketplace_and_messages` migration. The app is deliberately scoped to the card database, inventory, price tracking, Market Intelligence, and outbound links to TCGplayer/CardTrader/Cardmarket/eBay.
 
 ## Known constraints and traps
 
@@ -161,7 +156,7 @@ High-level completed work in this repo:
 - **LorcanaJSON coverage gap:** It covers expansion/quest sets, not all promos/championship/league/event exclusives. Promo support needs a supplemental source/seed plan.
 - **tcgcsv data can be partial:** Some group price endpoints return missing data. That is often upstream data absence, not a local bug.
 - **New sets may lack `tcgPlayerId`:** Price sync depends on LorcanaJSON external links. If IDs are missing, price matching will be zero even when tcgcsv has prices.
-- **Express route order matters:** Specific routes such as `/filters`, `/master-set/estimate`, `/:id/analysis`, and `/:id/analyze` must be registered before generic `/:id` handlers.
+- **Express route order matters:** Specific routes such as `/filters`, `/master-set/estimate`, and `/:id/price-history` must be registered before generic `/:id` handlers.
 - **Auth expiry chain matters:** Keep the API client's 401 `auth:expired` event and `AuthContext` listener intact.
 - **SPA cache trap:** New routes can appear broken in normal browsers if nginx serves a cached `index.html`; production nginx should avoid long-lived caching for the HTML shell while keeping hashed assets cacheable.
 - **Public collection must stay read-only:** Reuse display components carefully; do not leak authenticated inventory actions into public routes.
@@ -173,7 +168,7 @@ High-level completed work in this repo:
 2. **Keep contracts aligned across layers.** If API response shape changes, update `client/src/types/index.ts`, `client/src/services/api.ts`, affected UI, server route, and Prisma migration if needed.
 3. **Prefer shared helpers over duplicate logic.** Variant behavior belongs in `client/src/utils/cardVariants.ts` and backend validation helpers, not per-page ad hoc conditions.
 4. **Preserve route behavior.** Public routes (`/database`, `/master-set`, `/collection/:userId`) must work without auth. Authenticated routes (`/inventory`, `/settings`) must remain gated.
-5. **Use user-visible errors for async actions.** Sync/analyze/import buttons should not fail silently with only `console.error`.
+5. **Use user-visible errors for async actions.** Sync/research/import buttons should not fail silently with only `console.error`.
 6. **Do not add dependencies casually.** This is a small full-stack app; earn every new package.
 7. **Commit migrations with schema changes.** Never rely on generated Prisma client changes alone.
 8. **For docs-only changes, at minimum run a diff/status check. For code changes, run the CI-equivalent checks below before pushing.**

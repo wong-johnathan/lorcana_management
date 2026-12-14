@@ -61,11 +61,6 @@ export const prismaMock = {
     deleteMany: vi.fn(),
     createMany: vi.fn(),
   },
-  cardAnalysis: {
-    findUnique: vi.fn(),
-    upsert: vi.fn(),
-    update: vi.fn(),
-  },
   inventoryEntry: {
     findMany: vi.fn(),
     findFirst: vi.fn(),

@@ -9,7 +9,6 @@ import type {
   InventoryStats,
   UserSettings,
   PublicCollection,
-  CardAnalysis,
   CardPriceHistory,
   PriceMoverField,
   PriceMoverType,
@@ -240,20 +239,6 @@ export const publicCollection = {
     const query = params ? "?" + new URLSearchParams(params).toString() : "";
     return request<PublicCollection>(`/public/collection/${userId}${query}`);
   },
-};
-
-export const analysis = {
-  get: (cardId: string) => request<CardAnalysis>(`/cards/${cardId}/analysis`),
-  analyze: (cardId: string) =>
-    request<{ status: string; message: string }>(`/cards/${cardId}/analyze`, {
-      method: "POST",
-    }),
-  batchAnalyze: () =>
-    request<{ status: string; message: string; total: number }>("/cards/analyze-batch", {
-      method: "POST",
-    }),
-  batchStatus: () =>
-    request<{ status: string; total: number; completed: number; failed: number; currentCard: string | null; startedAt: string | null }>("/cards/analyze-batch/status"),
 };
 
 export const collector = {
