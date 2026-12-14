@@ -12,7 +12,7 @@ export interface ResearchPayload {
  summary:Claim;positives:Claim[];risks:Claim[];catalysts:Claim[];
  sentiment:{score:number|null;confidence:string;samples:{source:string;rating:number;reason:string}[]};
  pillars:{key:string;label:string;weight:number;score:number|null;reason:string;sources:string[]}[];
- fundamentalScore:number|null;fundamentalCoverage:number;evidence:Evidence[];sourceUpdatedAt:string|null;generatedAt:string;technicalAtResearch?:Technical;model?:"deepseek-v4-pro"|"deepseek-flash";searchProvider?:"deepseek"|"searxng";confidence:string;
+ fundamentalScore:number|null;fundamentalCoverage:number;evidence:Evidence[];sourceUpdatedAt:string|null;generatedAt:string;technicalAtResearch?:Technical;model?:string;searchProvider?:AiSettings["search"];effort?:string;searchDepth?:AiSettings["depth"];confidence:string;
 }
 export interface ReportView {status:"NONE"|"PENDING"|"COMPLETED"|"UNAVAILABLE"|"FAILED"|"NOT_CONFIGURED";updatedAt:string|null;payload:ResearchPayload|null;failure?:{message:string;stop:boolean}}
 export interface Opportunity {
@@ -27,10 +27,10 @@ export interface Overview {
 export interface OpportunityPage{asOf:string|null;items:Opportunity[];total:number;page:number;limit:number;rarities:string[]}
 export interface CardResearch {
  card:IntelCard;variant:InventoryVariant;technical:Technical;points:{runId:number;date:string;price:number}[];
- asOf:string|null;report:ReportView;opportunity:Opportunity;archive?:{key:string;report:ReportView;opportunity:Opportunity|null;changeSince:number|null}[];aiConfigured:boolean;
+ asOf:string|null;report:ReportView;opportunity:Opportunity;archive?:{key:string;report:ReportView;opportunity:Opportunity|null;changeSince:number|null}[];aiConfigured:boolean;isOperator?:boolean;
 }
 export type Objective="collector"|"wishlist"|"momentum";
-export interface AdvisorRequest {budget:number;objective:Objective;targets:InventoryCountSet}
+export interface AdvisorRequest {budget:number;objective:Objective;targets:InventoryCountSet;usePrivateReports?:boolean}
 export interface AdvisorCard extends Opportunity {owned:number;desired:number;missing:number;target:number|null;atTarget:boolean;priority:string;surplus:number}
 export interface AdvisorResult {
  asOf:string|null;budget:number;objective:Objective;shortlist:(AdvisorCard&{quantity:number;total:number;advisorReason:string})[];
@@ -45,6 +45,11 @@ export interface BulkResearchJob {
  sourceUpdatedAt:string|null; startedAt:string|null; finishedAt:string|null; message:string|null;
  current:{cardId:string;variant:InventoryVariant;label:string}|null;
 }
-export interface AiConfiguration {hasApiKey:boolean;model:"deepseek-v4-pro"|"deepseek-flash"|null;searchProvider:"deepseek"|"searxng"|null;error:string|null;configured:boolean}
+export interface AiConfiguration {hasApiKey:boolean;model:string|null;searchProvider:AiSettings["search"]|null;error:string|null;configured:boolean}
+export interface AiSettings {provider:"openai"|"deepseek";model:string;effort:string;search:"cached"|"searxng"|"deepseek";depth:"standard"|"deep"}
+export type AiOverrides=Omit<AiSettings,"provider">;
+export interface AiSettingsMetadata {hasKey:boolean;storageAvailable:boolean;searxngConfigured:boolean;models:Record<AiSettings["provider"],Record<string,readonly string[]>>}
+export interface PersonalAiSettings extends AiSettingsMetadata {settings:AiSettings}
+export interface GlobalAiSettings extends AiSettingsMetadata {mode:"environment"|"stored"|"disabled";settings:AiSettings|null;configured:boolean;error:string|null}
 export interface AiConnectionCheck {ok:boolean;message:string}
 export interface BulkResearchStatus {configured:boolean;job:BulkResearchJob|null;configuration?:AiConfiguration}

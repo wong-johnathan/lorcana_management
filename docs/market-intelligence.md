@@ -1,5 +1,7 @@
 # AI Market Intelligence
 
+For BYOK, supported models and reasoning, search budgets, and operator credential modes, see [Personal and shared AI](personal-ai.md). Shared manual research (including single-card and briefing starts) is operator-only; every signed-in collector can still read shared reports and use the free deterministic advisor.
+
 The **Intelligence** navigation item and `/intelligence` are available only to logged-in users. Guests are redirected to login. All new `/api/intelligence/*` reads and research-generation endpoints verify a bearer token **and** the current active database account. Private advisor requests derive the user ID from the token, never the body, and responses are not publicly cacheable. The existing public Database, Market Movers, master-set and other website behavior is unchanged.
 
 ## Research universe

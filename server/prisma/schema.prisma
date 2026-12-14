@@ -8,6 +8,7 @@ datasource db {
 }
 
 model Card {
+  personalAiReports PersonalAiReport[]
   id               String    @id @default(cuid())
   externalId       Int       @unique
   playableFamily   String
@@ -85,6 +86,46 @@ model User {
   profile                UserProfile?
   inventoryPolicy        UserInventoryPolicy?
   cardRetentionOverrides CardRetentionOverride[]
+  personalAiSettings     PersonalAiSettings?
+  personalAiReports      PersonalAiReport[]
+}
+
+model GlobalAiSettings {
+  id         String @id
+  mode       String
+  settings   Json?
+  ciphertext String?
+}
+
+model AiSettingsAudit {
+  id        String @id @default(cuid())
+  actorId   String
+  action    String
+  mode      String
+  settings  Json?
+  createdAt DateTime @default(now())
+}
+
+model PersonalAiSettings {
+  userId     String @id
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  settings   Json
+  ciphertext String?
+}
+
+model PersonalAiReport {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cardId    String
+  card      Card     @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  variant   String
+  status    String
+  generation String
+  payload   Json?
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, cardId, variant])
+  @@index([cardId])
 }
 
 model UserSellingPriceSettings {

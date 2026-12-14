@@ -10,8 +10,8 @@ export function researchFailure(error: unknown): ResearchFailure {
 export function httpFailure(stage: string, status: number): ResearchProviderError {
   const reason: Record<number, string> = {
     400: "The provider rejected the request format. Verify the image is up to date and the configured model is supported.",
-    401: "API key rejected. Check DEEPSEEK_API_KEY in the server container.",
-    402: "Insufficient DeepSeek account balance. Top up the API account before retrying.",
+    401: "API key rejected. Check the selected provider credential.",
+    402: stage.startsWith("DeepSeek")?"Insufficient DeepSeek account balance. Top up the API account before retrying.":"Insufficient provider account balance. Check billing before retrying.",
     403: "The API account or request does not have access to this service.",
     404: "The provider endpoint or model is unavailable. Verify the configured model and deployed image.",
     408: "Provider request timed out. Retry after a short wait.",
@@ -29,7 +29,7 @@ const isTimeout = (error: unknown) => error instanceof Error && ["TimeoutError",
 const timeoutFailure = (stage:string) => new ResearchProviderError({message:`${stage} timed out. Retry after checking the provider connection.`,stop:false});
 export async function providerJson(stage: string, url: string, options: RequestInit): Promise<unknown> {
   let response: Response;
-  try { response = await fetch(url, options); }
+  try { response = await fetch(url, {...options,redirect:"error",cache:"no-store"}); }
   catch (error) {
     if(isTimeout(error))throw timeoutFailure(stage);
     throw new ResearchProviderError({message: `${stage} could not connect (network or DNS error). Retry after checking the provider connection.`, stop: false});

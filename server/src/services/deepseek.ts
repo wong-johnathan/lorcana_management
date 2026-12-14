@@ -61,11 +61,10 @@ function publicUrl(value: unknown): string | null {
 /** The app chooses and bounds search queries itself so citations come from
  * actual returned result URLs, not model-invented references. No result URL
  * is fetched locally and no user inventory is sent to this provider. */
-export async function searchDeepSeek(query: string, recent = false): Promise<StructuredSearchResult[]> {
-  const key = process.env.DEEPSEEK_API_KEY?.trim();
+export async function searchDeepSeek(query: string, recent = false, key = process.env.DEEPSEEK_API_KEY?.trim()): Promise<StructuredSearchResult[]> {
   if (!key) throw new ResearchProviderError({message:"DEEPSEEK_API_KEY not configured in the server container.",stop:true});
   const data = await providerJson("DeepSeek Search", DEEPSEEK_SEARCH_URL, {
-    method: "POST",
+    method: "POST", redirect:"error",
     headers: {"Content-Type": "application/json", Authorization: `Bearer ${key}`},
     body: JSON.stringify({query: deepseekQuery(query, recent), count: 8, need_content: false}),
     signal: AbortSignal.timeout(15000),
@@ -95,10 +94,10 @@ export function effectiveAiConfiguration() {
 }
 
 /** Read-only provider checks: no paid model completion or search request. */
-export async function checkAiConnection() {
-  const config=effectiveAiConfiguration();
+export async function checkAiConnection(run?:{key:string;model:string}) {
+  const config=run?{configured:true,error:null,model:run.model}:effectiveAiConfiguration();
   if(!config.configured)return {ok:false,message:config.error??"AI provider is not configured."};
-  const options={headers:{Authorization:`Bearer ${process.env.DEEPSEEK_API_KEY?.trim()}`},signal:AbortSignal.timeout(15000)};
+  const options={headers:{Authorization:`Bearer ${run?.key??process.env.DEEPSEEK_API_KEY?.trim()}`},redirect:"error" as const,signal:AbortSignal.timeout(15000)};
   try{
     const balance=await providerJson("DeepSeek account", "https://api.deepseek.com/user/balance", options) as {is_available?:unknown}|null;
     if(balance?.is_available===false)throw httpFailure("DeepSeek account",402);

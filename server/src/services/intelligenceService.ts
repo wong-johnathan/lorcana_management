@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { PrismaClient, type Prisma, type MarketIntelligenceReport } from "@prisma/client";
 import { availableInventoryVariants, type InventoryVariant } from "./inventoryVariants.js";
 import { DEFAULT_INVENTORY_POLICY, resolveKeepCounts, type InventoryCounts } from "./inventoryPolicy.js";
@@ -5,7 +6,8 @@ import { createBulkResearch, type BulkOutcome } from "./intelligenceBulk.js";
 import { IntelligenceError } from "./intelligenceErrors.js";
 import { researchFailure, storedResearchFailure, type ResearchFailure } from "./researchFailure.js";
 export { IntelligenceError } from "./intelligenceErrors.js";
-import { aiConfigured, generateResearch, type ResearchPayload, type ResearchRequest } from "./intelligenceAI.js";
+import { generateResearch, type ResearchPayload, type ResearchRequest } from "./intelligenceAI.js";
+import { createAiSettings } from "./aiSettings.js";
 import {
   buildMarket, cardSummary, DAY_MS, INTELLIGENCE_RARITIES, intelligenceVariants, printKey, quantityFields, technicalFor,
   type IntelCard, type MarketData, type Printing, type SnapshotRow, type MarketRun,
@@ -27,8 +29,8 @@ export const categories=["all","buy","hold","risk","momentum","collector","compe
 export type Category=typeof categories[number];
 export const objectives=["collector","wishlist","momentum"] as const;
 export type Objective=typeof objectives[number];
-function reportView(report:MarketIntelligenceReport|null|undefined, now=Date.now()):ReportView {
-  if(!report)return {status:aiConfigured()?"NONE":"NOT_CONFIGURED",updatedAt:null,payload:null};
+function reportView(report:Pick<MarketIntelligenceReport,"status"|"updatedAt"|"payload">|null|undefined, now=Date.now()):ReportView {
+  if(!report)return {status:"NONE",updatedAt:null,payload:null};
   const status=report.status==="PENDING"&&now-+report.updatedAt>10*60_000?"FAILED":report.status as ReportView["status"];
   if(status==="FAILED")return {status,updatedAt:report.updatedAt.toISOString(),payload:null,failure:storedResearchFailure(report.payload)};
   return {status,updatedAt:report.updatedAt.toISOString(),payload:status==="PENDING"?null:report.payload as unknown as ResearchPayload|null};
@@ -124,10 +126,21 @@ export function buildAdvisor(rows:Opportunity[],holdings:Holding[],plans:StoredP
     risk:info.filter(o=>o.owned>0&&o.category==="risk").slice(0,20)};
 }
 
-export function createIntelligenceService(db:PrismaClient, dependencies={generate:generateResearch,configured:aiConfigured}){
+export function createIntelligenceService(db:PrismaClient, dependencies?:{generate:typeof generateResearch;configured:()=>boolean}){
+  const settings=createAiSettings(db);
+  const configured=async()=>dependencies?dependencies.configured():(await settings.globalView()).configured;
   let cached:{runId:number|null;expiresAt:number;data:MarketData}|null=null,loading:Promise<MarketData>|null=null;
   const active=new Map<string,Promise<void>>();
   const userStarts=new Map<string,number[]>();
+  const privateJobs=new Map<string,Promise<void>>();
+  const privateStarts=new Map<string,number[]>();
+  function limitStarts(users:Map<string,number[]>,userId:string){
+    const now=Date.now(),cutoff=now-3600000;
+    for(const [id,times] of users){const recent=times.filter(t=>t>cutoff);if(recent.length)users.set(id,recent);else users.delete(id);}
+    const times=users.get(userId)??[];
+    if(times.length>=6)throw new IntelligenceError(429,"Research limit reached (6 new reports per hour). Existing reports remain available.");
+    users.set(userId,[...times,now]);
+  }
   let dailyRunning=false;
   // Broad-market reports from earlier releases must not appear as premium briefings.
   const marketKeyPrefix="MARKET:premium-v1:";
@@ -164,28 +177,25 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
     const reports=await db.marketIntelligenceReport.findMany({where:{kind:"CARD",runId:m.run?.id??null,status:"COMPLETED"},orderBy:{updatedAt:"asc"}});
     return new Map(reports.flatMap(r=>r.cardId&&r.variant?[[r.cardId+":"+r.variant,reportView(r)] as const]:[]));
   }
-  async function opportunities(m:MarketData){
+  async function opportunities(m:MarketData,privateOwner?:string){
     const reports=await reportsFor(m);
+    if(privateOwner){
+      const rows=await db.personalAiReport.findMany({where:{userId:privateOwner,status:"COMPLETED",updatedAt:{gte:new Date(Date.now()-30*DAY_MS)}},orderBy:{updatedAt:"desc"},take:500});
+      for(const row of rows)reports.set(row.cardId+":"+row.variant,reportView(row));
+    }
     return [...m.byKey.values()].filter(p=>p.technical.price!==null).map(p=>opportunityFor(p,reports.get(printKey(p.card.id,p.variant))));
   }
   async function start(req:ResearchRequest,run:MarketRun|null,userId?:string):Promise<ReportView>{
     const key=getKey(req.kind,run,req.kind==="CARD"?req.card.id:undefined,req.kind==="CARD"?req.variant:undefined);
+    const credential=dependencies?null:await settings.globalRun();
     const existing=await db.marketIntelligenceReport.findUnique({where:{key}});
     const view=reportView(existing);
     if(view.status==="COMPLETED"||view.status==="PENDING")return view;
     if(active.has(key))return {status:"PENDING",updatedAt:new Date().toISOString(),payload:null};
-    if(!dependencies.configured())return {status:"NOT_CONFIGURED",updatedAt:null,payload:null};
+    if(dependencies?!dependencies.configured():!credential)return {status:"NOT_CONFIGURED",updatedAt:null,payload:null};
     if(existing&&Date.now()-+existing.updatedAt<15*60_000)return view;
     if(active.size>=2)throw new IntelligenceError(429,"AI research is busy. Try again shortly.");
-    if(userId){
-      // Bound model calls, not reads. Recent starts are pruned; cached reports
-      // are freely readable. All users share the same public printing report.
-      const cutoff=Date.now()-3600000;
-      for(const [id,times] of userStarts){const recent=times.filter(t=>t>cutoff);if(recent.length)userStarts.set(id,recent);else userStarts.delete(id);}
-      const times=userStarts.get(userId)??[];
-      if(times.length>=6)throw new IntelligenceError(429,"Research limit reached (6 new reports per hour). Existing reports remain available.");
-      userStarts.set(userId,[...times,Date.now()]);
-    }
+    if(userId)limitStarts(userStarts,userId);
     const scope={key,kind:req.kind,runId:run?.id??null,cardId:req.kind==="CARD"?req.card.id:null,variant:req.kind==="CARD"?req.variant:null};
     // Reserve the key before awaiting the database write to avoid duplicate
     // provider requests when multiple logged-in users request the same card.
@@ -196,24 +206,30 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
     }catch(e){active.delete(key);finish();throw e;}
     void (async()=>{
       try{
-        const result=await dependencies.generate(req);
+        const cached=credential?.settings.search==="cached"?await sharedEvidence(req):[];
+        const result=dependencies?await dependencies.generate(req):await generateResearch(req,credential,cached);
         await db.marketIntelligenceReport.update({where:{key},data:{status:result.status,payload:result.payload as unknown as Prisma.InputJsonValue}});
       }catch(err){
         const failure=researchFailure(err);
         console.error("Market intelligence generation failed:",failure.message);
-        try{await db.marketIntelligenceReport.update({where:{key},data:{status:"FAILED",payload:{failure}}});}catch(e){console.error("Unable to save intelligence status",e);}
+        try{await db.marketIntelligenceReport.update({where:{key},data:{status:"FAILED",payload:{failure}}});}catch{console.error("Unable to save intelligence status");}
       }finally{active.delete(key);finish();}
     })();
     return {status:"PENDING",updatedAt:new Date().toISOString(),payload:null};
   }
+  async function sharedEvidence(req:ResearchRequest){
+    const rows=await db.marketIntelligenceReport.findMany({where:{kind:req.kind,status:"COMPLETED",...(req.kind==="CARD"?{cardId:req.card.id,variant:req.variant}:{key:{startsWith:marketKeyPrefix}})},orderBy:{updatedAt:"desc"},take:1});
+    return (reportView(rows[0]).payload?.evidence??[]).filter(e=>Date.now()-Date.parse(e.retrievedAt)<=30*DAY_MS)
+      .map(e=>!e.publishedAt&&Date.now()-Date.parse(e.retrievedAt)>15*DAY_MS?{...e,recentQuery:false}:e);
+  }
   const bulk=createBulkResearch(db,{
-    configured:dependencies.configured,
+    configured,
     latest:market,
     // Freeze the source build for the job, even if the nightly price sync
     // happens while it runs. Earlier reports remain in the printing archive.
     pinned:run=>cached?.runId===run.id?Promise.resolve(cached.data):loadMarket(run),
     async research(m,task):Promise<BulkOutcome>{
-      if(!dependencies.configured())return "disabled";
+
       const card=m.cards.find(c=>c.id===task.cardId);
       if(!card||!availableInventoryVariants(card).has(task.variant))return "unavailable";
       const key=getKey("CARD",m.run,card.id,task.variant);
@@ -246,14 +262,55 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
     const printing=m.byKey.get(printKey(id,variant))??{card:cardSummary(card),variant,technical:technicalFor([],m.runs,m.windows[1].change),points:[]};
     return {m,card,printing};
   }
+  const personalWhere=(userId:string,cardId:string,variant:InventoryVariant)=>({userId_cardId_variant:{userId,cardId,variant}});
+  async function personalReport(userId:string,cardId:string,variant:InventoryVariant){
+    return reportView(await db.personalAiReport.findUnique({where:personalWhere(userId,cardId,variant)}));
+  }
+  async function refreshPersonal(userId:string,cardId:string,variant:InventoryVariant,overrides:unknown){
+    const {m,card}=await selectedCard(cardId,variant);
+    const credential=await settings.personalRun(userId,overrides);
+    const where=personalWhere(userId,cardId,variant),scope=where.userId_cardId_variant;
+    const req=cardRequest(m,card,variant),generation=randomUUID();
+    if(privateJobs.has(userId)||privateJobs.size>=4)throw new IntelligenceError(429,"Private research is busy. Try again shortly.");
+    let finish!:()=>void;
+    const completion=new Promise<void>(resolve=>{finish=resolve;});privateJobs.set(userId,completion);
+    const release=()=>{privateJobs.delete(userId);finish();};
+    let reserved;
+    try{
+      reserved=await db.$transaction(async tx=>{
+        const previous=await tx.personalAiReport.findUnique({where}),view=reportView(previous);
+        if(view.status==="PENDING")return {view,launch:false};
+        if(previous&&Date.now()-+previous.updatedAt<(view.status==="COMPLETED"?2:15)*60_000)throw new IntelligenceError(429,"This printing is in its research cooldown.");
+        limitStarts(privateStarts,userId);
+        const record={generation,status:"PENDING",payload:{}};
+        return {view:reportView(await tx.personalAiReport.upsert({where,create:{...scope,...record},update:record})),launch:true};
+      },{isolationLevel:"Serializable"});
+    }catch(e){
+      release();
+      const code=(e as {code?:unknown}|null)?.code;
+      if(code==="P2034"||code==="P2002")throw new IntelligenceError(429,"Research changed concurrently. Refresh its status before retrying.");
+      throw e;
+    }
+    if(!reserved.launch){release();return reserved.view;}
+    void (async()=>{
+      try{
+        const result=await generateResearch(req,credential,await sharedEvidence(req));
+        await db.personalAiReport.updateMany({where:{...scope,generation},data:{status:result.status,payload:result.payload as unknown as Prisma.InputJsonValue}});
+      }catch(e){
+        try{await db.personalAiReport.updateMany({where:{...scope,generation},data:{status:"FAILED",payload:{failure:researchFailure(e)}}});}
+        catch{console.error("Unable to save private research status");}
+      }finally{release();}
+    })();
+    return reserved.view;
+  }
   return {
-    market,bulk,
+    market,bulk,personalReport,refreshPersonal,
     async overview(){
       const m=await market(),top=rankOpportunities(await opportunities(m),"all").filter(o=>o.technical.price!>=1).slice(0,6);
       const key=getKey("MARKET",m.run),report=await getReport(key);
       const previous=await db.marketIntelligenceReport.findMany({where:{kind:"MARKET",status:"COMPLETED",key:{not:key,startsWith:marketKeyPrefix}},orderBy:{createdAt:"desc"},take:14});
       return {asOf:m.run?.sourceUpdatedAt.toISOString()??null,priced:m.priced,catalogPrintings:m.catalogPrintings,regime:m.regime,windows:m.windows,index:m.index,strongestSets:m.strongestSets,strongestRarities:m.strongestRarities,
-        report,previous:previous.map(r=>({key:r.key,report:reportView(r)})),top,aiConfigured:dependencies.configured()};
+        report,previous:previous.map(r=>({key:r.key,report:reportView(r)})),top};
     },
     async screen(filters:{category:Category|Category[];search:string;rarity:string;minPrice:number;maxPrice:number;page:number}){
       const rarities=filters.rarity.split(",").map(r=>r.trim().toLowerCase()).filter(Boolean);
@@ -279,25 +336,26 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
         return {key:row.key,report:view,opportunity:past?opportunityFor({...printing,technical:past},view):null,
           changeSince:oldPrice!==null&&oldPrice>0&&now!==null?round((now/oldPrice-1)*100):null};
       });
-      return {...printing,asOf:m.run?.sourceUpdatedAt.toISOString()??null,report,opportunity:opportunityFor(printing,report),archive,aiConfigured:dependencies.configured()};
+      return {...printing,asOf:m.run?.sourceUpdatedAt.toISOString()??null,report,opportunity:opportunityFor(printing,report),archive};
     },
     async refreshCard(id:string,variant:InventoryVariant,userId:string){
       const {m,card}=await selectedCard(id,variant);return start(cardRequest(m,card,variant),m.run,userId);
     },
     async refreshMarket(userId:string){const m=await market();if(!m.run)throw new IntelligenceError(409,"No completed price snapshot yet.");return start(marketRequest(m),m.run,userId);},
-    async advisor(userId:string,budget:number,objective:Objective,targets:InventoryCounts){
+    async advisor(userId:string,budget:number,objective:Objective,targets:InventoryCounts,usePrivateReports=false){
       const m=await market();
       const [rows,holdings,plans,policy,overrides]=await Promise.all([
-        opportunities(m),db.inventoryEntry.findMany({where:{userId},select:{cardId:true,quantity:true,foilQuantity:true,holofoilQuantity:true}}),
+        opportunities(m,usePrivateReports?userId:undefined),db.inventoryEntry.findMany({where:{userId},select:{cardId:true,quantity:true,foilQuantity:true,holofoilQuantity:true}}),
         db.collectorPlan.findMany({where:{userId}}),db.userInventoryPolicy.findUnique({where:{userId}}),db.cardRetentionOverride.findMany({where:{userId}}),
       ]);
       const eligibleIds=new Set(m.cards.map(c=>c.id));
       return {asOf:m.run?.sourceUpdatedAt.toISOString()??null,...buildAdvisor(rows,holdings.filter(h=>eligibleIds.has(h.cardId)),plans,policy,overrides,budget,objective,targets)};
     },
     async daily(){
-      if(dailyRunning||!dependencies.configured())return;
+      if(dailyRunning)return;
       dailyRunning=true;
       try{
+        if(!await configured())return;
         const m=await market();if(!m.run)return;
         const key=getKey("MARKET",m.run);
         try{await start(marketRequest(m),m.run);await active.get(key);}catch(e){if(!(e instanceof IntelligenceError))throw e;return;}
@@ -305,8 +363,8 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
         // each premium rarity (in collector priority order) before filling
         // remaining slots with discounted, trending, risk and high-value picks.
         // The price/history gate is not a claim about actual liquidity.
-        const configured=Number(process.env.INTELLIGENCE_DAILY_CARDS??"6");
-        const limit=Number.isFinite(configured)?Math.max(0,Math.min(20,Math.floor(configured))):6;
+        const dailyLimit=Number(process.env.INTELLIGENCE_DAILY_CARDS??"6");
+        const limit=Number.isFinite(dailyLimit)?Math.max(0,Math.min(20,Math.floor(dailyLimit))):6;
         if(!limit)return;
         const all=[...m.byKey.values()].filter(p=>p.technical.price!==null&&p.technical.price>=5&&p.technical.observations>=4).map(p=>opportunityFor(p));
         const trend=rankOpportunities(all,"momentum"),risk=rankOpportunities(all,"risk"),discounted=[...all].filter(o=>o.discount!==null&&o.discount>=5&&o.category!=="risk").sort((a,b)=>(b.discount??0)-(a.discount??0)||printKey(a.card.id,a.variant).localeCompare(printKey(b.card.id,b.variant)));
@@ -327,7 +385,7 @@ export function createIntelligenceService(db:PrismaClient, dependencies={generat
       }finally{dailyRunning=false;}
     },
     // A deterministic completion boundary for tests and scheduled work.
-    async waitForJobs(){await Promise.all([...active.values()]);},
+    async waitForJobs(){await Promise.all([...active.values(),...privateJobs.values()]);},
   };
 }
 export const intelligenceService=createIntelligenceService(new PrismaClient());

@@ -12,7 +12,7 @@ export type BulkAction = "pause" | "resume" | "cancel";
 export type BulkTask = { cardId: string; variant: InventoryVariant; label: string };
 export type BulkOutcome = "completed" | "skipped" | "failed" | "unavailable" | "waiting" | "disabled" | {status:"failed";failure:ResearchFailure};
 type Dependencies = {
-  configured: () => boolean;
+  configured: () => boolean|Promise<boolean>;
   latest: () => Promise<MarketData>;
   pinned: (run: MarketRun) => Promise<MarketData>;
   research: (market: MarketData, task: BulkTask) => Promise<BulkOutcome>;
@@ -40,7 +40,7 @@ export function createBulkResearch(db: PrismaClient, deps: Dependencies) {
   const jobs = db.marketIntelligenceBulkJob;
   let worker: Promise<void> | null = null;
   const read = () => jobs.findUnique({where: {id: ID}});
-  const status = async () => view(await read(), deps.configured());
+  const status = async () => view(await read(), await deps.configured());
   const freeLease = () => [{leaseUntil: null}, {leaseUntil: {lte: new Date()}}];
   async function execute() {
     const initial = await read();
@@ -51,7 +51,7 @@ export function createBulkResearch(db: PrismaClient, deps: Dependencies) {
     if (!claim.count) return;
     const pause = (message: string) => jobs.updateMany({where: {...scope, status: "RUNNING"}, data: {status: "PAUSED", message}});
     try {
-      if (!deps.configured()) { await pause("AI provider is not configured. Configure it before resuming."); return; }
+      if (!await deps.configured()) { await pause("AI provider is not configured. Configure it before resuming."); return; }
       if (initial.runId === null || !initial.sourceUpdatedAt) { await pause("Price snapshot is unavailable. Cancel and start a new run."); return; }
       const market = await deps.pinned({id: initial.runId, sourceUpdatedAt: initial.sourceUpdatedAt});
       if (market.run?.id !== initial.runId) { await pause("Original price snapshot is unavailable. Cancel and start a new run."); return; }
@@ -96,7 +96,7 @@ export function createBulkResearch(db: PrismaClient, deps: Dependencies) {
   return {
     status, kick,
     async start() {
-      if (!deps.configured()) throw new IntelligenceError(409, "AI provider is not configured.");
+      if (!await deps.configured()) throw new IntelligenceError(409, "AI provider is not configured.");
       const previous = await jobs.upsert({where: {id: ID}, create: {id: ID}, update: {id: ID}});
       if (!terminal.includes(previous.status)) throw new IntelligenceError(409, "A bulk analysis already exists. Resume or cancel it first.");
       const market = await deps.latest();
@@ -114,7 +114,7 @@ export function createBulkResearch(db: PrismaClient, deps: Dependencies) {
       return result;
     },
     async control(generation: string, action: BulkAction) {
-      if (action === "resume" && !deps.configured()) throw new IntelligenceError(409, "AI provider is not configured.");
+      if (action === "resume" && !await deps.configured()) throw new IntelligenceError(409, "AI provider is not configured.");
       const allowed = action === "resume" ? ["PAUSED"] : action === "pause" ? ["RUNNING"] : ["RUNNING", "PAUSED"];
       const changed = await jobs.updateMany({where: {id: ID, generation, status: {in: allowed}}, data: action === "resume"
         ? {status: "RUNNING", consecutiveFailures: 0, message: null}

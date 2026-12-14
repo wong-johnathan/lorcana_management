@@ -25,11 +25,13 @@ services:
       DATABASE_URL: postgresql://lorcana:lorcana@db:5432/lorcana_inventory
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      AI_ENCRYPTION_SECRET: ${AI_ENCRYPTION_SECRET:-}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-v4-pro}
       AI_SEARCH_PROVIDER: ${AI_SEARCH_PROVIDER:-deepseek}
       INTELLIGENCE_DAILY_CARDS: ${INTELLIGENCE_DAILY_CARDS:-6}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       SEARXNG_URL: ${SEARXNG_URL:-http://searxng:8080}
+      AI_PERSONAL_SEARXNG_URL: ${AI_PERSONAL_SEARXNG_URL:-}
       REGISTER: ${REGISTER:-true}
       OPERATOR_USERNAMES: ${OPERATOR_USERNAMES:-}
       PORT: "3001"

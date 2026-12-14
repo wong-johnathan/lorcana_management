@@ -18,4 +18,33 @@ describe("Market intelligence API",()=>{
   expect(f.mock.calls[10][0]).toBe("/api/intelligence/bulk/check");
   vi.unstubAllGlobals();
  });
+ it("sends credential writes and private reports only to their authenticated, non-cacheable endpoints",async()=>{
+   const fetchMock=vi.fn().mockResolvedValue({ok:true,status:200,json:async()=>({})});
+   vi.stubGlobal("fetch",fetchMock);localStorage.setItem("token","user-token");
+   try{
+    await intelligence.personalSettings();
+    await intelligence.savePersonalSettings({key:null});
+    await intelligence.globalSettings();
+    await intelligence.saveGlobalSettings({mode:"disabled"});
+    await intelligence.personalReport("card/1","holofoil");
+    const overrides={model:"gpt-5.4-mini",effort:"high",search:"cached",depth:"deep"} as const;
+    await intelligence.personalResearch("card/1","holofoil",overrides);
+    const expected=[
+     ["/personal-settings",undefined],
+     ["/personal-settings",{key:null}],
+     ["/global-settings",undefined],
+     ["/global-settings",{mode:"disabled"}],
+     ["/cards/card%2F1/personal?variant=holofoil",undefined],
+     ["/cards/card%2F1/personal",{variant:"holofoil",overrides}],
+    ];
+    expect(fetchMock).toHaveBeenCalledTimes(expected.length);
+    for(const [i,[suffix,body]] of expected.entries()){
+     const [url,init]=fetchMock.mock.calls[i];
+     expect(url).toBe("/api/intelligence"+suffix);
+     expect(init).toMatchObject({cache:"no-store",headers:{Authorization:"Bearer user-token"}});
+     expect(init.method??"GET").toBe(body===undefined?"GET":"POST");
+     expect(init.body===undefined?undefined:JSON.parse(init.body)).toEqual(body);
+    }
+   }finally{vi.unstubAllGlobals();localStorage.removeItem("token");}
+ });
 });
