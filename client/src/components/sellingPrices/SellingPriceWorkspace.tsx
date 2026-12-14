@@ -4,6 +4,7 @@ import type { AuthSession } from "../../services/authSession";
 import type { Card } from "../../types";
 import InventoryDialog from "../inventory/InventoryDialog";
 import type { PlayableSummary, SellingPriceSettings, SellingRuleSettings } from "../../utils/sellingPrices";
+import { PlayableImportDialog } from "./PlayableImportDialog";
 import { SellingPriceComparison } from "./SellingPriceComparison";
 import { sellingButtonClass, SellingPriceRuleEditor } from "./SellingPriceRuleEditor";
 
@@ -15,14 +16,13 @@ const SellingPriceContext = createContext<Workspace | null>(null);
 
 function useWorkspaceState(session: AuthSession | null) {
   const [settings, setSettings] = useState<SellingPriceSettings | null>(null);
-  const [editorOpen, setEditorOpen] = useState(false);
+  const [panel, setPanel] = useState<"rules" | "import" | "clear" | null>(null);
   const [filter, setFilter] = useState("");
-  const [confirmClear, setConfirmClear] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [retry, setRetry] = useState(0);
-  const pendingWrite = useRef<AbortController | null>(null);
+  const pendingRequest = useRef<AbortController | null>(null);
   const playableIds = useMemo(() => new Set(settings?.playableCardIds), [settings?.playableCardIds]);
 
   useEffect(() => {
@@ -36,12 +36,12 @@ function useWorkspaceState(session: AuthSession | null) {
     return () => controller.abort();
   }, [session, retry]);
 
-  useEffect(() => () => pendingWrite.current?.abort(), [session]);
+  useEffect(() => () => pendingRequest.current?.abort(), [session]);
 
-  async function write<T>(operation: (session: AuthSession, signal: AbortSignal) => Promise<T>, apply: (saved: T) => void) {
-    if (!session?.isCurrent() || pendingWrite.current) return;
+  async function runRequest<T>(operation: (session: AuthSession, signal: AbortSignal) => Promise<T>, apply: (saved: T) => void) {
+    if (!session?.isCurrent() || pendingRequest.current) return;
     const controller = new AbortController();
-    pendingWrite.current = controller;
+    pendingRequest.current = controller;
     const active = () => !controller.signal.aborted && session.isCurrent();
     setBusy(true);
     setError("");
@@ -52,21 +52,21 @@ function useWorkspaceState(session: AuthSession | null) {
     } catch (err) {
       if (active()) setError(err instanceof Error ? err.message : "Could not save changes.");
     } finally {
-      pendingWrite.current = null;
+      pendingRequest.current = null;
       if (active()) setBusy(false);
     }
   }
 
   function setVisibility(show: boolean) {
-    return write((session, signal) => sellingPrices.setVisibility(show, session, signal), saved => {
+    return runRequest((session, signal) => sellingPrices.setVisibility(show, session, signal), saved => {
       setSettings(current => current && { ...current, show: saved.show });
     });
   }
 
   function saveRules(draft: SellingRuleSettings) {
-    return write((session, signal) => sellingPrices.saveRules(draft, session, signal), saved => {
+    return runRequest((session, signal) => sellingPrices.saveRules(draft, session, signal), saved => {
       setSettings(current => current && { ...current, ...saved });
-      setEditorOpen(false);
+      setPanel(null);
       setNotice("Selling price rules saved.");
     });
   }
@@ -77,23 +77,43 @@ function useWorkspaceState(session: AuthSession | null) {
 
   function toggleStar(card: Card) {
     const playable = !playableIds.has(card.id);
-    return write((session, signal) => sellingPrices.setPlayable([card.id], playable, session, signal), updateStars);
+    return runRequest((session, signal) => sellingPrices.setPlayable([card.id], playable, session, signal), updateStars);
+  }
+
+  function exportPlayables() {
+    return runRequest(sellingPrices.exportPlayables, ({ text }) => {
+      if (!text) { setError("There are no Playables to export."); return; }
+      const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "lorcana-playables.txt";
+      link.click();
+      URL.revokeObjectURL(url);
+    });
+  }
+
+  function imported(summary: PlayableSummary, message: string) {
+    updateStars(summary);
+    setNotice(message);
+    setPanel(null);
   }
 
   function clearPlayables() {
-    return write(sellingPrices.clearPlayables, saved => {
+    return runRequest(sellingPrices.clearPlayables, saved => {
       updateStars(saved);
-      setConfirmClear(false);
+      setPanel(null);
       setFilter("");
       setNotice("All Playable stars cleared.");
     });
   }
 
-  return { settings, editorOpen, setEditorOpen: (open: boolean) => {
+  function showPanel(next: typeof panel) {
     setError("");
     setNotice("");
-    setEditorOpen(open);
-  }, filter, setFilter, confirmClear, setConfirmClear, busy, error, notice, playableIds,
+    setPanel(next);
+  }
+
+  return { settings, session, panel, showPanel, exportPlayables, imported, filter, setFilter, busy, error, notice, playableIds,
     retryLoad: () => { setError(""); setRetry(n => n + 1); }, setVisibility, saveRules, toggleStar, clearPlayables };
 }
 
@@ -117,12 +137,12 @@ export function usePlayableFilter() {
 export function SellingPriceControls({ cards }: { cards: Card[] }) {
   const state = useContext(SellingPriceContext);
   if (!state) return null;
-  const { settings, busy, error, notice, confirmClear, editorOpen, playableIds } = state;
+  const { settings, busy, error, notice, panel, playableIds } = state;
   const count = settings?.playableFamilyCount ?? 0;
   const totals = `${count} Playable${count === 1 ? "" : "s"} · ${playableIds.size} printing${playableIds.size === 1 ? "" : "s"}`;
   return (
     <section aria-label="Private selling prices" className="my-3 rounded-lg border border-gray-800 p-2">
-      {error && !editorOpen && !confirmClear && <p role="alert" className="text-sm text-red-300">{error}</p>}
+      {error && !panel && <p role="alert" className="text-sm text-red-300">{error}</p>}
       {notice && <p role="status" className="text-sm text-emerald-300">{notice}</p>}
       {!settings ? (
         error ? <button className={sellingButtonClass} type="button" onClick={state.retryLoad}>Retry selling prices</button> : <p className="text-xs text-gray-400">Loading private selling price settings…</p>
@@ -132,7 +152,7 @@ export function SellingPriceControls({ cards }: { cards: Card[] }) {
             <label className="flex items-center gap-2 px-2 text-sm">
               <input type="checkbox" checked={settings.show} disabled={busy} onChange={event => void state.setVisibility(event.target.checked)} />Show my selling prices
             </label>
-            <button className={sellingButtonClass} type="button" disabled={busy} aria-haspopup="dialog" onClick={() => state.setEditorOpen(true)}>Edit selling price rules</button>
+            <button className={sellingButtonClass} type="button" disabled={busy} aria-haspopup="dialog" onClick={() => state.showPanel("rules")}>Edit selling price rules</button>
             <div className="flex flex-wrap items-center gap-2 text-sm lg:ml-auto">
               <select aria-label="Playability" className="rounded border border-gray-700 bg-gray-900 px-2 py-2"
                 value={state.filter} onChange={event => state.setFilter(event.target.value)}>
@@ -141,22 +161,30 @@ export function SellingPriceControls({ cards }: { cards: Card[] }) {
                 <option value="no">Non-playable only</option>
               </select>
               <span aria-live="polite" className="text-gray-300"><span aria-hidden="true" className="text-amber-400">★ </span>{totals}</span>
-              <button type="button" disabled={busy || !count} aria-haspopup="dialog"
+              <button type="button" disabled={busy} aria-haspopup="dialog" onClick={() => state.showPanel("import")}
+                className="rounded border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-50">
+                Import Playables
+              </button>
+              <button type="button" aria-label="Export Playables" disabled={busy || !count} onClick={() => void state.exportPlayables()}
+                className={sellingButtonClass}>Export<span className="hidden sm:inline"> Playables</span></button>
+              <button type="button" aria-label="Clear all Playables" disabled={busy || !count} aria-haspopup="dialog"
                 className="rounded px-2 py-2 text-red-300 hover:bg-red-950 disabled:opacity-40"
-                onClick={() => state.setConfirmClear(true)}>Clear all Playables</button>
+                onClick={() => state.showPanel("clear")}>Clear all<span className="hidden sm:inline"> Playables</span></button>
             </div>
           </div>
-          {confirmClear && <InventoryDialog title="Clear all Playables?" locked={busy} onClose={() => state.setConfirmClear(false)}>
+          {panel === "import" && state.session && <PlayableImportDialog session={state.session}
+            onSaved={state.imported} onClose={() => state.showPanel(null)} />}
+          {panel === "clear" && <InventoryDialog title="Clear all Playables?" locked={busy} onClose={() => state.showPanel(null)}>
             <p className="mb-2 font-medium text-amber-300">{totals}</p>
             <p>This removes every star from your account, including cards outside the current filters. Your inventory and selling rules stay unchanged.</p>
             {error && <p role="alert" className="mt-2 text-red-300">{error}</p>}
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" className={sellingButtonClass} disabled={busy} onClick={() => state.setConfirmClear(false)}>Cancel</button>
+              <button type="button" className={sellingButtonClass} disabled={busy} onClick={() => state.showPanel(null)}>Cancel</button>
               <button type="button" disabled={busy} className="rounded bg-red-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
                 onClick={() => void state.clearPlayables()}>Clear all stars</button>
             </div>
           </InventoryDialog>}
-          {editorOpen && <SellingPriceRuleEditor saveError={error} settings={settings} playableIds={playableIds} cards={cards} saving={busy} onSave={state.saveRules} onCancel={() => state.setEditorOpen(false)} />}
+          {panel === "rules" && <SellingPriceRuleEditor saveError={error} settings={settings} playableIds={playableIds} cards={cards} saving={busy} onSave={state.saveRules} onCancel={() => state.showPanel(null)} />}
         </>
       )}
     </section>

@@ -20,6 +20,28 @@ The Database shows both the number of distinct Playables and the number of catal
 
 To start over, choose **Clear all Playables**, review the account totals, then confirm **Clear all stars**. This includes cards hidden by filters. Your inventory, selling rules and other users’ stars stay unchanged.
 
+## Import and export Playables
+
+Choose **Import Playables** in the Card Database. Paste decklist text from Dreamborn or duels.ink, or load a UTF-8 `.txt` file. Use one full card title per line. You can mix formats.
+
+```text
+4 Elsa - Snow Queen
+4x Mickey Mouse - Brave Little Tailor
+A Whole New World
+```
+
+| Mode | Effect |
+| --- | --- |
+| **Add to existing** (default) | Star new cards and keep all existing stars. You can add several decks in succession. |
+| **Remove from existing** | Unstar only the cards on the list. |
+| **Replace all** | Keep exactly the cards on the list. Review the removals and choose **Confirm replacement**. |
+
+Choose **Preview list** to see the matches across the full catalog. Quantities and duplicate printings count once. Include the subtitle for characters with multiple versions. Choose a suggested correction, skip a line or edit the list to resolve every uncertain match before saving. Changes apply to all reprints and variations, including cards outside your current filters. Inventory quantities and selling rules stay unchanged.
+
+Use **Export Playables** to download your account’s stars as `lorcana-playables.txt`. The file contains one line per card family with a quantity of 1. You can import it later using **Replace all** to restore your selection.
+
+The maximum input is 256 KB, 5,000 non-empty lines and 256 characters per line. A list must match at least one card. Use **Clear all Playables** to remove every star.
+
 ## Quotes and missing data
 
 Each available finish has its own row. Normal and Holofoil require their own TCGCSV labels. `Foil` is accepted as the Cold Foil alias only for a card with the Cold Foil finish and only when no `Cold Foil` row exists. Quotes that cannot be paired to a finish are still visible in USD but aren't used in suggestions. A missing market quote never yields a suggestion, even with a minimum; a quote with no matching rule remains visible by itself. The optional PriceCharting comparison is deferred.
@@ -35,6 +57,9 @@ All `/api/selling-prices` endpoints require an active account; the server derive
 | PUT | `/rules` | `{ currencyMode, currencyCode, fxRate, rules }` (use `custom` with a three-letter code and positive rate, `fx` for SGD conversion, or `direct` with a null rate) |
 | PUT | `/playable` | `{ cardIds, playable }` (1–200 card IDs, applies to whole families and returns the updated summary) |
 | DELETE | `/playable` | Clears the signed-in user’s stars and returns the empty summary |
+| POST | `/playable/import` | Preview `{ text, mode }` with mode `add`, `remove` or `replace`. Returns matches, duplicate count, issues, replacement removals and a revision. |
+| PUT | `/playable/import` | Apply `{ text, mode, revision }` atomically. Replace also requires `confirmReplace: true`. The server rechecks the preview and returns 409 if the stars changed. |
+| GET | `/playable/export` | Returns `{ text }` for the signed-in account. |
 
 Signed-in clients can filter `GET /api/cards` with `playable=yes` or `playable=no` before pagination.
 

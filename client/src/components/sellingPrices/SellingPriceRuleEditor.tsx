@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useSellingDialog } from "./useSellingDialog";
 import type { Card } from "../../types";
 import { RARITY_ORDER } from "../../utils/rarityOrder";
 import { minimumSgdCents, starterSellingRules, type SellingRule, type SellingRuleSettings } from "../../utils/sellingPrices";
@@ -19,17 +20,7 @@ export function SellingPriceRuleEditor({ settings, cards, playableIds, saving, s
   onSave: (settings: SellingRuleSettings) => void;
   onCancel: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const modal = dialog.current!;
-    const previous = document.body.style.overflow;
-    modal.showModal();
-    document.body.style.overflow = "hidden";
-    return () => {
-      modal.close();
-      document.body.style.overflow = previous;
-    };
-  }, []);
+  const dialog = useSellingDialog();
   const [rows, setRows] = useState(() => settings.rules.map(toDraft));
   const key = useRef(rows.length);
   const [mode, setMode] = useState(settings.currencyMode);
