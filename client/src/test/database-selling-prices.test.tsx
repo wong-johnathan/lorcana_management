@@ -7,6 +7,7 @@ import type { SellingPriceSettings } from "../utils/sellingPrices";
 
 const api = vi.hoisted(() => ({
   user: null as { id: string; username: string } | null,
+  previewPlayables: vi.fn(), importPlayables: vi.fn(), exportPlayables: vi.fn(),
   get: vi.fn(), setVisibility: vi.fn(), saveRules: vi.fn(), setPlayable: vi.fn(), clearPlayables: vi.fn(),
 }));
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: api.user, session: api.user ? session : null }) }));
@@ -53,6 +54,7 @@ it("keeps guest browsing unchanged, including not calling private APIs", async (
   expect(screen.queryByLabelText("Show my selling prices")).not.toBeInTheDocument();
   expect(api.get).not.toHaveBeenCalled();
   expect(screen.queryByLabelText("Playability")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Import Playables|Export Playables/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /Star all printings/ })).not.toBeInTheDocument();
 });
 
@@ -247,4 +249,127 @@ it("confirms account-wide clearing with prices hidden and retains stars after fa
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getAllByRole("button", { name: /Star all/ })).toHaveLength(2);
   expect(api.saveRules).not.toHaveBeenCalled();
+});
+
+const snow = { title: "Elsa - Snow Queen", printings: 2, starred: false };
+const song = { title: "Let It Go", printings: 1, starred: true };
+const plan = { matches: [snow, song], removed: [], duplicates: 1, issues: [], revision: "reviewed" };
+const withStar = { ...base, playableCardIds: ["one"], playableFamilyCount: 1 };
+
+async function openImport(text: string) {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Import Playables" }));
+  const modal = within(screen.getByRole("dialog", { name: "Import Playables" }));
+  expect(modal.getByText("Preview list")).toBeDisabled();
+  fireEvent.change(modal.getByLabelText("Decklist"), { target: { value: text } });
+  return { user, modal };
+}
+
+it("reviews suggestions and skips unmatched lines before adding a family", async () => {
+  api.get.mockResolvedValue(withStar);
+  const typo = { line: 1, input: "4 Elsa", reason: "ambiguous", suggestions: [snow.title] };
+  const unknown = { line: 2, input: "Deck", reason: "unknown", suggestions: [] };
+  api.previewPlayables.mockResolvedValueOnce({ ...plan, matches: [song], issues: [typo, unknown] })
+    .mockResolvedValueOnce({ ...plan, issues: [unknown] }).mockResolvedValueOnce(plan);
+  api.importPlayables.mockResolvedValue({ playableFamilyCount: 2, playableCardIds: ["one", "two", "three"] });
+  render(page());
+  const { user, modal } = await openImport("4 Elsa\nDeck\n2x Let It Go\nLet It Go");
+  expect(modal.getByLabelText("Import mode")).toHaveValue("add");
+  await user.click(modal.getByText("Preview list"));
+  expect(modal.getByText(/Multiple versions/)).toBeVisible();
+  expect(modal.getByText("Already starred")).toBeVisible();
+  await user.click(modal.getByRole("button", { name: snow.title }));
+  expect(modal.getByRole("button", { name: "Add 1 Playable" })).toBeDisabled();
+  await user.click(modal.getByRole("button", { name: "Skip line 2" }));
+  expect(modal.getByText(/1 duplicate ignored/)).toBeVisible();
+  expect(api.importPlayables).not.toHaveBeenCalled();
+  await user.click(modal.getByRole("button", { name: "Add 1 Playable" }));
+  expect(api.importPlayables).toHaveBeenCalledWith({
+    text: "Elsa - Snow Queen\n\n2x Let It Go\nLet It Go", mode: "add", revision: "reviewed", confirmReplace: false,
+  }, session, expect.any(AbortSignal));
+  expect(screen.getByText("Added 1 Playable · 2 printings.")).toBeVisible();
+  expect(screen.getByText(/2 Playables · 3 printings/)).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("only counts existing stars for removal and supports editing a preview", async () => {
+  api.get.mockResolvedValue(withStar);
+  api.previewPlayables.mockResolvedValueOnce({ ...plan, matches: [snow] }).mockResolvedValueOnce(plan);
+  api.importPlayables.mockResolvedValue({ playableFamilyCount: 0, playableCardIds: [] });
+  render(page());
+  const { user, modal } = await openImport(snow.title);
+  await user.selectOptions(modal.getByLabelText("Import mode"), "remove");
+  await user.click(modal.getByText("Preview list"));
+  expect(modal.getByText("No changes needed.")).toBeVisible();
+  expect(modal.getByText("Remove 0 Playables")).toBeDisabled();
+  await user.click(modal.getByText("Edit list"));
+  expect(modal.getByLabelText("Decklist")).toHaveValue(snow.title);
+  fireEvent.change(modal.getByLabelText("Decklist"), { target: { value: snow.title + "\nLet It Go" } });
+  await user.click(modal.getByText("Preview list"));
+  expect(modal.getByText("Not starred")).toBeVisible();
+  await user.click(modal.getByRole("button", { name: "Remove 1 Playable" }));
+  expect(api.importPlayables.mock.calls[0][0].mode).toBe("remove");
+  expect(screen.getByText("Removed 1 Playable · 1 printing.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Export Playables" })).toBeDisabled();
+});
+
+it("requires confirmation to replace and preserves the draft when the preview expires", async () => {
+  api.get.mockResolvedValue(withStar);
+  api.previewPlayables.mockResolvedValue({ ...plan, matches: [snow], removed: [song] });
+  api.importPlayables.mockRejectedValueOnce(new Error("Preview the list again."))
+    .mockResolvedValueOnce({ playableFamilyCount: 1, playableCardIds: ["one", "two"] });
+  render(page());
+  const { user, modal } = await openImport(snow.title);
+  await user.selectOptions(modal.getByLabelText("Import mode"), "replace");
+  await user.click(modal.getByText("Preview list"));
+  await user.click(modal.getByText("1 Playable to remove"));
+  expect(modal.getByText(/Let It Go/)).toBeVisible();
+  await user.click(modal.getByRole("button", { name: "Replace all" }));
+  await user.click(modal.getByText("Back"));
+  expect(api.importPlayables).not.toHaveBeenCalled();
+  await user.click(modal.getByRole("button", { name: "Replace all" }));
+  await user.click(modal.getByText("Confirm replacement"));
+  expect(modal.getByRole("alert")).toHaveTextContent("Preview the list again.");
+  expect(modal.getByLabelText("Decklist")).toHaveValue(snow.title);
+  expect(api.clearPlayables).not.toHaveBeenCalled();
+  await user.click(modal.getByText("Preview list"));
+  await user.click(modal.getByRole("button", { name: "Replace all" }));
+  await user.click(modal.getByText("Confirm replacement"));
+  expect(api.importPlayables.mock.calls[1][0].confirmReplace).toBe(true);
+  expect(screen.getByText(/Replaced Playables/)).toBeVisible();
+});
+
+it("handles invalid uploads and cancels a pending preview on account switch", async () => {
+  api.previewPlayables.mockImplementation(() => new Promise(() => {}));
+  const view = render(page());
+  const { user, modal } = await openImport("");
+  const file = modal.getByLabelText("Upload .txt");
+  await user.upload(file, new File(["x".repeat(256 * 1024 + 1)], "too-big.txt"));
+  expect(modal.getByRole("alert")).toHaveTextContent("256 KB");
+  const deck = Object.assign(new File(["list"], "list.txt"), { text: async () => "4x Let It Go" });
+  await user.upload(file, deck);
+  expect(modal.getByLabelText("Decklist")).toHaveValue("4x Let It Go");
+  await user.click(modal.getByText("Preview list"));
+  const signal = api.previewPlayables.mock.calls[0][3];
+  expect(modal.getByLabelText("Close dialog")).toBeDisabled();
+  api.user = account("bob");
+  session = newSession(api.user, 2);
+  view.rerender(page());
+  expect(signal.aborted).toBe(true);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(api.importPlayables).not.toHaveBeenCalled();
+});
+
+it("discards a cancelled list and handles an empty export after other stars change", async () => {
+  api.get.mockResolvedValue(withStar);
+  api.exportPlayables.mockResolvedValue({ text: "" });
+  render(page());
+  const { user, modal } = await openImport(snow.title);
+  await user.click(modal.getByText("Cancel"));
+  await user.click(screen.getByText("Import Playables"));
+  expect(screen.getByLabelText("Decklist")).toHaveValue("");
+  await user.click(screen.getByLabelText("Close dialog"));
+  expect(api.importPlayables).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Export Playables" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("There are no Playables to export.");
 });

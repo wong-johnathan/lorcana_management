@@ -70,6 +70,23 @@ describe("API client wrapper", () => {
     expect(error.body).toEqual({ error: "Insufficient quantity", entryId: "entry_1" });
   });
 
+  it("sends private decklist text only in the request body and scopes export to the active session", async () => {
+    const signal = new AbortController().signal;
+    const session = { token: "alice", user: { id: "a", username: "alice" }, id: 1, signal, isCurrent: () => true };
+    const input = { mode: "add" as const, text: "4 Let It Go" };
+    const draft = { ...input, revision: "reviewed", confirmReplace: false };
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({}) });
+    await sellingPrices.previewPlayables(input.text, input.mode, session, signal);
+    await sellingPrices.importPlayables(draft, session, signal);
+    await sellingPrices.exportPlayables(session, signal);
+    const headers = expect.objectContaining({ Authorization: "Bearer alice" });
+    expect(fetchMock.mock.calls).toEqual([
+      ["/api/selling-prices/playable/import", expect.objectContaining({ method: "POST", headers, body: JSON.stringify({ text: input.text, mode: input.mode }) })],
+      ["/api/selling-prices/playable/import", expect.objectContaining({ method: "PUT", headers, body: JSON.stringify(draft) })],
+      ["/api/selling-prices/playable/export", expect.objectContaining({ cache: "no-store", headers })],
+    ]);
+  });
+
   it("discards an old pricing response even if the storage notification has not arrived", async () => {
     const credentials = { token: "alice-fixture", user: { id: "a", username: "alice" } };
     storeCredentials(credentials);

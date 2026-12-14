@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import type { SellingPriceSettings, SellingRuleSettings } from "../src/utils/sellingPrices";
 
@@ -804,4 +805,68 @@ test("stars whole families with prices hidden and clears only after confirmation
   await expect(page.getByText(/0 Playables · 0 printings/)).toBeVisible();
   expect(clears).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("imports a Playables file, confirms replacement and exports one line per family on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(token => {
+    localStorage.setItem("token", token);
+    localStorage.setItem("user", JSON.stringify({ id: "user_1", username: "jw" }));
+  }, validClientToken);
+  const promo = { ...card, id: "promo", setName: "Promo", cardNumber: "P1" };
+  const other = { ...card, id: "other", subtitle: "True Friend" };
+  const title = "Mickey Mouse - Brave Little Tailor";
+  const text = `4x ${title}`;
+  const exported = `1 ${title}\n`;
+  const writes: unknown[] = [];
+  await page.route("**/api/cards?**", route => route.fulfill({ json: {
+    cards: [card, promo, other], pagination: { page: 1, total: 3, totalPages: 1, limit: 40 },
+  } }));
+  await page.route("**/api/selling-prices", route => route.fulfill({ json: {
+    show: false, currencyMode: "direct", fxRate: null, rules: [], playableFamilyCount: 1, playableCardIds: [other.id],
+  } }));
+  await page.route("**/api/selling-prices/playable/import", route => {
+    const request = route.request();
+    if (request.method() === "POST") {
+      expect(request.postDataJSON()).toMatchObject({ text, mode: "replace" });
+      return route.fulfill({ json: {
+        matches: [{ title, printings: 2, starred: false }], duplicates: 0, issues: [],
+        removed: [{ title: "Mickey Mouse - True Friend", printings: 1 }], revision: "token",
+      } });
+    }
+    expect(request.method()).toBe("PUT");
+    writes.push(request.postDataJSON());
+    return route.fulfill({ json: { playableFamilyCount: 1, playableCardIds: [card.id, promo.id] } });
+  });
+  await page.route("**/api/selling-prices/playable/export", route => route.fulfill({ json: { text: exported } }));
+
+  await page.goto("/database");
+  await page.getByRole("button", { name: "Import Playables" }).click();
+  const dialog = page.getByRole("dialog");
+  const mode = dialog.getByLabel("Import mode");
+  await expect(mode).toHaveValue("add");
+  await dialog.getByLabel("Upload .txt").setInputFiles({
+    name: "deck.txt", mimeType: "text/plain", buffer: Buffer.from(text),
+  });
+  await expect(dialog.getByLabel("Decklist")).toHaveValue(text);
+  await mode.selectOption("replace");
+  await dialog.getByRole("button", { name: "Preview list" }).click();
+  await expect(dialog.getByText(title)).toBeVisible();
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await dialog.getByRole("button", { name: "Replace all" }).click();
+  const confirm = dialog.getByRole("button", { name: "Confirm replacement" });
+  await expect(confirm).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await confirm.click();
+  await expect(dialog).not.toBeVisible();
+  expect(writes).toEqual([expect.objectContaining({ text, mode: "replace", revision: "token", confirmReplace: true })]);
+  await expect(page.getByRole("button", { name: /^Unstar all.*Brave Little Tailor/ })).toHaveCount(2);
+  await expect(page.getByRole("button", { name: /^Star all.*True Friend/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  const pending = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export Playables" }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toMatch(/\.txt$/);
+  expect(await readFile(await download.path(), "utf8")).toBe(exported);
 });

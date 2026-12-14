@@ -17,6 +17,15 @@ export type SellingRuleSettings = {
   rules: SellingRule[];
 };
 export type PlayableSummary = { playableCardIds: string[]; playableFamilyCount: number };
+export type PlayableImportMode = "add" | "remove" | "replace";
+export type PlayableListEntry = { title: string; printings: number };
+export type PlayablePreview = {
+  revision: string;
+  matches: (PlayableListEntry & { starred: boolean })[];
+  removed: PlayableListEntry[];
+  duplicates: number;
+  issues: { line: number; input: string; reason: "unknown" | "ambiguous"; suggestions: string[] }[];
+};
 export type SellingPriceSettings = SellingRuleSettings & PlayableSummary & { show: boolean };
 
 const finishQuotes = { normal: ["normal"], coldFoil: ["cold foil", "foil"], holofoil: ["holofoil"] } as const;

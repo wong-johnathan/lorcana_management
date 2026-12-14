@@ -1,3 +1,4 @@
+import { exportPlayables, planPlayableImport } from "../services/playableImport.js";
 import { playableSummary } from "../services/playableFamilies.js";
 import { Router, type Response } from "express";
 import { PrismaClient } from "@prisma/client";
@@ -132,6 +133,53 @@ sellingPricesRouter.delete("/playable", async (req: AuthRequest, res) => {
   });
   res.json({ playableCardIds: [], playableFamilyCount: 0 });
 });
+
+sellingPricesRouter.get("/playable/export", async (req: AuthRequest, res) => {
+  res.json({ text: await exportPlayables(db, req.user!.userId) });
+});
+
+sellingPricesRouter.route("/playable/import").post(importList).put(importList);
+
+async function importList(req: AuthRequest, res: Response) {
+  const userId = req.user!.userId;
+  const { mode, text, revision, confirmReplace } = req.body ?? {};
+  if (mode !== "add" && mode !== "remove" && mode !== "replace") {
+    return badRequest(res, "Choose an import mode.");
+  }
+  if (typeof text !== "string" || Buffer.byteLength(text) > 256 * 1024 || !text.trim() || text.includes("\0")) {
+    return badRequest(res, "Enter a plain text decklist up to 256 KB.");
+  }
+  const lines = text.split(/\r\n?|\n/).filter(line => line.trim());
+  if (lines.length > 5000 || lines.some(line => line.length > 256)) {
+    return badRequest(res, "Use up to 5,000 cards with at most 256 characters per line.");
+  }
+  if (req.method === "POST") {
+    const { preview } = await planPlayableImport(db, userId, text, mode);
+    res.json(preview);
+    return;
+  }
+  if (!textIn(revision, 64) || (mode === "replace" && confirmReplace !== true)) {
+    return badRequest(res, "Review the list and confirm the import first.");
+  }
+  const result = await db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+    const { preview, addIds, removals } = await planPlayableImport(tx, userId, text, mode);
+    if (!preview.matches.length || preview.issues.length) {
+      return { status: 400, body: { error: "Resolve unmatched lines and preview at least one card." } };
+    }
+    if (revision !== preview.revision) {
+      return { status: 409, body: { error: "Your stars or the list changed. Preview the list again." } };
+    }
+    if (removals.length) {
+      await tx.userPlayableCard.deleteMany({ where: { userId, card: { playableFamily: { in: removals } } } });
+    }
+    if (addIds.length) {
+      await tx.userPlayableCard.createMany({ data: addIds.map(cardId => ({ userId, cardId })), skipDuplicates: true });
+    }
+    return { status: 200, body: await playableSummary(tx, userId) };
+  });
+  res.status(result.status).json(result.body);
+}
 
 sellingPricesRouter.use((err: unknown, _req: AuthRequest, res: Response, _next: unknown) => {
   console.error("Private selling prices:", err);

@@ -29,7 +29,7 @@ import type {
   InventoryOperation, InventoryBulkAction, InventoryPreview, InventoryPreviewCommit,
 } from "../types/inventoryHistory";
 
-import type { PlayableSummary, SellingPriceSettings, SellingRuleSettings } from "../utils/sellingPrices";
+import type { PlayableImportMode, PlayablePreview, PlayableSummary, SellingPriceSettings, SellingRuleSettings } from "../utils/sellingPrices";
 import { readSessionRecord, readToken, type AuthSession } from "./authSession";
 
 const API_BASE = "/api";
@@ -121,6 +121,16 @@ export const sellingPrices = {
   setPlayable: (cardIds: string[], playable: boolean, session: AuthSession, signal: AbortSignal) => request<PlayableSummary>("/selling-prices/playable", {
     method: "PUT", body: JSON.stringify({ cardIds, playable }), signal,
   }, session),
+  previewPlayables: (text: string, mode: PlayableImportMode, session: AuthSession, signal: AbortSignal) =>
+    request<PlayablePreview>("/selling-prices/playable/import", {
+      method: "POST", body: JSON.stringify({ text, mode }), signal,
+    }, session),
+  importPlayables: (draft: { text: string; mode: PlayableImportMode; revision: string; confirmReplace: boolean },
+    session: AuthSession, signal: AbortSignal) => request<PlayableSummary>("/selling-prices/playable/import", {
+      method: "PUT", body: JSON.stringify(draft), signal,
+    }, session),
+  exportPlayables: (session: AuthSession, signal: AbortSignal) =>
+    request<{ text: string }>("/selling-prices/playable/export", { signal, cache: "no-store" }, session),
   clearPlayables: (session: AuthSession, signal: AbortSignal) => request<PlayableSummary>("/selling-prices/playable", {
     method: "DELETE", signal,
   }, session),
