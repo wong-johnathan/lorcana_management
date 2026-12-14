@@ -83,3 +83,13 @@ it("adds and removes only the caller's explicit bulk Playable tags", async () =>
   await call("put", "/playable").send({ cardIds: [], playable: false }).expect(400);
   expect(db.userPlayableCard.createMany).toHaveBeenCalledTimes(1);
 });
+
+it("saves ordered rules without a name or finish in open currency", async () => {
+  const draft = { currencyMode: "open", fxRate: null, rules: [
+    { rarity: "Epic", playable: true, multiplier: 1.6, minimumSgd: 1 },
+    { rarity: null, playable: null, multiplier: 1.5, minimumSgd: 0.5 },
+  ] };
+  await call("put", "/rules").send({ ...draft, fxRate: 2 }).expect(400);
+  await call("put", "/rules").send(draft).expect(200, draft);
+  expect(db.userSellingPriceSettings.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: draft }));
+});

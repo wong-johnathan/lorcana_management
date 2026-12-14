@@ -23,11 +23,12 @@ function textIn(value: unknown, max: number): value is string {
 function parseRule(input: unknown) {
   if (!input || typeof input !== "object") return null;
   const { name, rarity, finish, playable, multiplier, minimumSgd } = input as Record<string, unknown>;
-  if (!textIn(name, 80) || !(rarity === null || textIn(rarity, 80)) ||
-      !(finish === null || finish === "normal" || finish === "coldFoil" || finish === "holofoil") ||
+  if ((name !== undefined && !textIn(name, 80)) || !(rarity === null || textIn(rarity, 80)) ||
+      !(finish === undefined || finish === null || finish === "normal" || finish === "coldFoil" || finish === "holofoil") ||
       !(playable === null || typeof playable === "boolean") ||
       !numberIn(multiplier, 0, 1000) || !numberIn(minimumSgd, 0, 1_000_000)) return null;
-  return { name: name.trim(), rarity: rarity?.trim() ?? null, finish, playable, multiplier, minimumSgd };
+  return { rarity: rarity?.trim() ?? null, playable, multiplier, minimumSgd,
+    ...(name !== undefined && { name: name.trim() }), ...(finish !== undefined && { finish }) };
 }
 
 sellingPricesRouter.use((_req, res, next) => {
@@ -65,15 +66,15 @@ sellingPricesRouter.put("/visibility", async (req: AuthRequest, res) => {
 sellingPricesRouter.put("/rules", async (req: AuthRequest, res) => {
   const userId = req.user!.userId;
   const { currencyMode, fxRate, rules } = req.body ?? {};
-  if (!((currencyMode === "direct" && fxRate === null) || (currencyMode === "fx" && numberIn(fxRate, 0.000001, 1000)))) {
-    return badRequest(res, "Choose direct pricing or enter an FX rate from 0.000001 to 1000 SGD per USD");
+  if (!(((currencyMode === "direct" || currencyMode === "open") && fxRate === null) || (currencyMode === "fx" && numberIn(fxRate, 0.000001, 1000)))) {
+    return badRequest(res, "Choose direct or open pricing or enter an FX rate from 0.000001 to 1000 SGD per USD");
   }
   if (!Array.isArray(rules) || rules.length > maxRules) return badRequest(res, `Enter up to ${maxRules} ordered rules`);
   const parsed = rules.map(parseRule);
-  if (parsed.some(rule => rule === null)) return badRequest(res, "Each rule requires a name, valid filters, multiplier (0–1000), and SGD minimum (0–1,000,000)");
+  if (parsed.some(rule => rule === null)) return badRequest(res, "Each rule requires valid filters, multiplier (0–1000), and minimum (0–1,000,000)");
   // Within the validated range a whole-cent value has a plain decimal representation.
   if (parsed.some(rule => rule && !/^\d+(?:\.\d{1,2})?$/.test(String(rule.minimumSgd)))) {
-    return badRequest(res, "Each SGD minimum must be in whole cents (e.g. 1.01)");
+    return badRequest(res, "Each minimum must be in whole cents (e.g. 1.01)");
   }
   const data = { currencyMode, fxRate, rules: parsed };
   const settings = await db.userSellingPriceSettings.upsert({

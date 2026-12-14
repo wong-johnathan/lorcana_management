@@ -1,17 +1,16 @@
 # Private selling prices in the Card Database
 
-Sign in and open **Card Database**. **Show my selling prices** starts off and is remembered by account, including across devices. With it off, signed-in users see the current TCGplayer market quote in USD (synced through TCGCSV); their Collector display currency, if set, appears as a secondary quote. With it on, the original USD quote appears next to the private SGD suggestion. The display-currency preference does not affect suggestions. Suggestions are never used to create, edit, or reprice listings; public cards, price history, and inventory are unchanged.
+Sign in and open **Card Database**. **Show my selling prices** starts off and is remembered by account, including across devices. With it off, signed-in users see the current TCGplayer market quote in USD (synced through TCGCSV); their Collector display currency, if set, appears as a secondary quote. With it on, the original USD quote appears next to the private selling price. The display-currency preference does not affect suggestions. Suggestions are never used to create, edit, or reprice listings; public cards, price history, and inventory are unchanged.
 
 ## Set your rules
 
-1. Open **Edit selling price rules** and choose a currency mode:
-   - **Direct:** reuse the USD number as an SGD starting value. US$5 starts at S$5; this is not an FX conversion.
-   - **FX:** multiply the USD quote by your own SGD-per-USD rate first. No live rate or default rate is supplied.
-2. Add rules, or load the optional preset into the draft. Each rule has a name, rarity, finish, Playable tag filter, multiplier, and SGD minimum. Leave rarity blank, or choose **Any finish** / **Any tag**, to match without that condition. A rule's specified conditions must all match.
-3. Use the arrows to place specific rules above broad ones. The first match wins. The result is `max(starting SGD × multiplier, minimum SGD)`, rounded once to the nearest cent, with half cents rounded up (US$0.35 × 1.5 is S$0.53 in Direct mode). Enter minimums in whole cents; S$1.005 is not valid.
-4. Preview a loaded card and optionally simulate its Playable tag without saving or changing the tag. Save the rules when ready. The preset replaces the draft only; no rules are installed automatically.
+1. Open **Edit selling price rules**. The dialog keeps edits private until you select **Save rules**. Cancel or press Escape to discard the draft.
+2. Choose **SGD · use the USD number** to treat US$5 as S$5, or **SGD · use my exchange rate** to convert the quote first. **Open currency** uses the USD number and displays the calculated amount without a symbol or currency code. It performs no conversion.
+3. Set rarity, Playable tag, multiplier and minimum. Blank rarity and **Any tag** match all values. Move specific rules above broader rules using the arrows. The first matching rule applies to each finish’s own quote. Rules are identified by position.
+4. Preview a card and optionally simulate its Playable tag. Each suggestion is the larger of the minimum and the starting amount times the multiplier, rounded once to the nearest cent with half cents rounded up. For example, 0.35 × 1.5 gives 0.53.
+5. Save to update the private grid and card details. Older finish-specific rules keep their existing scope until you save a new draft. Review their order before saving because the new rules cover all finishes.
 
-The preset uses a S$0.50 floor for Common, ×1.4 for Playable, ×1.5 for Legendary **or** Cold Foil, and ×1.6 when Playable and either premium condition match. The common floor still applies when a more specific preset rule matches. The two premium conditions do not stack; there is no catch-all rule in the preset.
+The optional preset replaces the draft. It uses a 0.50 floor for Common cards, ×1.4 for Playable, ×1.5 for Legendary, and ×1.6 for Playable Legendary cards. It has no catch-all rule.
 
 ## Apply Playable tags
 
@@ -29,7 +28,7 @@ All `/api/selling-prices` endpoints require an active account; the server derive
 | --- | --- | --- |
 | GET | `/` | Returns the toggle, selected currency mode, ordered rules and Playable card IDs |
 | PUT | `/visibility` | `{ show }` |
-| PUT | `/rules` | `{ currencyMode, fxRate, rules }` (`fxRate: null` for `direct`) |
+| PUT | `/rules` | `{ currencyMode, fxRate, rules }` (`fxRate: null` for `direct` and `open`) |
 | PUT | `/playable` | `{ cardIds, playable }` (1–200 card IDs, applies as one batch) |
 
 Generate Prisma Client and apply the normal migration chain before starting the updated server. `server/prisma/migrations/20261212000000_private_selling_prices/migration.sql` creates two private tables with cascading foreign keys; it does not backfill or change existing settings, cards, quotes, listings, or history.

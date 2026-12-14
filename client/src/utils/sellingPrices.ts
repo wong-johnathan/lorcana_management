@@ -4,15 +4,14 @@ import { availableInventoryVariants } from "./cardVariants";
 export const SELLING_FINISHES = { normal: "Normal", coldFoil: "Cold Foil", holofoil: "Holofoil" } as const;
 export type SellingFinish = keyof typeof SELLING_FINISHES;
 export type SellingRule = {
-  name: string;
   rarity: string | null;
-  finish: SellingFinish | null;
+  finish?: SellingFinish | null; // Legacy saved rules retain their scope until edited.
   playable: boolean | null;
   multiplier: number;
   minimumSgd: number;
 };
 export type SellingRuleSettings = {
-  currencyMode: "direct" | "fx";
+  currencyMode: "direct" | "fx" | "open";
   fxRate: number | null;
   rules: SellingRule[];
 };
@@ -59,29 +58,24 @@ export function sellingPriceRows(card: Pick<Card, "foilTypes" | "prices" | "rari
     const marketUsd = typeof amount === "number" && Number.isFinite(amount) && amount >= 0 ? amount : null;
     const rule = settings.rules.find(rule =>
       (rule.rarity === null || rule.rarity.toLowerCase() === card.rarity.toLowerCase()) &&
-      (rule.finish === null || rule.finish === finish) &&
+      (rule.finish == null || rule.finish === finish) &&
       (rule.playable === null || rule.playable === playable));
     const factor = settings.currencyMode === "fx" ? settings.fxRate : 1;
     const floor = rule ? minimumSgdCents(rule.minimumSgd) : null;
     const cents = marketUsd !== null && rule && factor !== null && floor !== null
       ? suggestedCents(marketUsd, factor, rule.multiplier, floor) : null;
-    const suggestedSgd = cents === null ? null : `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`;
-    return { finish, marketUsd, suggestedSgd, ruleName: rule?.name ?? null, sourceVariant: quote?.variant ?? null,
+    const suggestedPrice = cents === null ? null : `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`;
+    return { finish, marketUsd, suggestedPrice, sourceVariant: quote?.variant ?? null,
       ...(rule && floor === null ? { invalidMinimum: true } : {}) };
   });
 }
 
 export function starterSellingRules(): SellingRule[] {
-  // First match wins. Repeat the common floor in each more specific common rule.
   return [
-    { name: "Playable common cold foil", rarity: "Common", finish: "coldFoil", playable: true, multiplier: 1.6, minimumSgd: 0.5 },
-    { name: "Playable legendary", rarity: "Legendary", finish: null, playable: true, multiplier: 1.6, minimumSgd: 0 },
-    { name: "Playable cold foil", rarity: null, finish: "coldFoil", playable: true, multiplier: 1.6, minimumSgd: 0 },
-    { name: "Playable common", rarity: "Common", finish: null, playable: true, multiplier: 1.4, minimumSgd: 0.5 },
-    { name: "Common cold foil", rarity: "Common", finish: "coldFoil", playable: null, multiplier: 1.5, minimumSgd: 0.5 },
-    { name: "Legendary", rarity: "Legendary", finish: null, playable: null, multiplier: 1.5, minimumSgd: 0 },
-    { name: "Cold foil", rarity: null, finish: "coldFoil", playable: null, multiplier: 1.5, minimumSgd: 0 },
-    { name: "Playable", rarity: null, finish: null, playable: true, multiplier: 1.4, minimumSgd: 0 },
-    { name: "Common floor", rarity: "Common", finish: null, playable: null, multiplier: 1, minimumSgd: 0.5 },
+    { rarity: "Legendary", playable: true, multiplier: 1.6, minimumSgd: 0 },
+    { rarity: "Common", playable: true, multiplier: 1.4, minimumSgd: 0.5 },
+    { rarity: "Legendary", playable: null, multiplier: 1.5, minimumSgd: 0 },
+    { rarity: null, playable: true, multiplier: 1.4, minimumSgd: 0 },
+    { rarity: "Common", playable: null, multiplier: 1, minimumSgd: 0.5 },
   ];
 }
