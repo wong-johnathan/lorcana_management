@@ -782,6 +782,18 @@ test("stars whole families with prices hidden and clears only after confirmation
   await page.goto("/database");
   const star = page.getByRole("button", { name: /Star all printings of Mickey Mouse — Brave Little Tailor · The First Chapter/ });
   const filter = page.getByLabel("Playability");
+  const tile = star.locator("..");
+  const quantity = tile.getByText("1x", { exact: true });
+  await expect(quantity).toBeVisible();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const bounds = (await tile.boundingBox())!;
+    const button = (await star.boundingBox())!;
+    const badge = (await quantity.boundingBox())!;
+    expect(bounds.x + bounds.width - button.x - button.width).toBeLessThan(10);
+    expect(button.y - bounds.y).toBeLessThan(10);
+    expect(badge.y).toBeGreaterThan(button.y + button.height);
+  }
   await star.click();
   await expect(page.getByText(/1 Playable · 2 printings/)).toBeVisible();
   await expect(page.getByRole("button", { name: /^Unstar all/ })).toHaveCount(2);

@@ -202,7 +202,7 @@ export function SellingPriceCard({ card, detail = false }: { card: Card; detail?
     <button type="button" disabled={busy} aria-pressed={playable} aria-label={label} title={label}
       onClick={() => void state.toggleStar(card)}
       className={`inline-flex items-center justify-center gap-2 rounded-lg border shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300 disabled:cursor-wait
-        ${detail ? "px-3 py-2 text-sm" : "absolute left-1 top-1 z-10 h-10 w-10"}
+        ${detail ? "px-3 py-2 text-sm" : "absolute right-1 top-1 z-10 h-10 w-10"}
         ${playable ? "border-amber-400/70 bg-gray-950 text-amber-400" : "border-gray-500 bg-gray-950/85 text-gray-200 hover:text-amber-300"}`}>
       <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6" fill={playable ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
         <path d="M12 2.5l2.94 6.1 6.76.94-4.9 4.78 1.16 6.72L12 17.86l-5.96 3.18 1.16-6.72-4.9-4.78 6.76-.94z" />
