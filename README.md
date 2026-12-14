@@ -187,8 +187,13 @@ enquiries, messages, read states, reviews, references, reports, transactions and
 their inventory activity. Pending inventory previews must be recreated. Current
 inventory quantities, manual history, private ledger entries and profiles remain.
 
-After deployment, run the one-time photo cleanup inside the updated server with
-the same storage configuration and mounted uploads as the old installation.
+On the production MinIO installation (`S3_PUBLIC_URL=https://minio.johnathanwwh.com`),
+the server checks that Prisma applied the migration before clearing listing photos
+on startup. It retries failures every five minutes. Look for
+`Removal migration applied and listing photo prefix verified empty` in server logs.
+
+For other installations or previous storage locations, run the cleanup with the
+original storage configuration and mounted uploads.
 
 ```sh
 docker compose -f docker-compose.prod.yml exec server npx tsx scripts/removeListingPhotos.ts --apply

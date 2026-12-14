@@ -1,3 +1,4 @@
+import { cleanProductionPhotos } from "./services/legacyPhotos.js";
 import cron from "node-cron";
 import { createApp } from "./app.js";
 import { retryFailedCardImages } from "./routes/cardImages.js";
@@ -10,6 +11,17 @@ const app = createApp();
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
+
+// MinIO can still be starting when Compose launches the server.
+async function finishStorageMigration() {
+  try {
+    await cleanProductionPhotos();
+  } catch (error) {
+    console.error("Listing photo cleanup failed, retrying in five minutes", error);
+    setTimeout(finishStorageMigration, 300_000).unref();
+  }
+}
+void finishStorageMigration();
 
 // Capture the latest tcgcsv build on startup so container/NAS downtime does not leave a gap.
 async function syncThenResearch() {
