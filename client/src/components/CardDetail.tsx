@@ -20,6 +20,7 @@ interface CardDetailProps {
   currentQuantity?: InventoryCounts;
   pricesInUsd?: boolean;
   priceExtras?: ReactNode;
+  personalResearch?: boolean;
 }
 
 export default function CardDetail({
@@ -29,6 +30,7 @@ export default function CardDetail({
   currentQuantity,
   pricesInUsd,
   priceExtras,
+  personalResearch,
 }: CardDetailProps) {
   const navigate = useNavigate();
   const variants = availableInventoryVariants(card);
@@ -64,6 +66,7 @@ export default function CardDetail({
       ].filter(Boolean)
     : [];
   const priceHistoryVariants = card.prices.length > 0 ? card.prices.map((price) => price.variant) : ["Normal"];
+  const ownedVariants=variants.filter(variant=>(currentQuantity?.[variant==="normal"?"quantity":variant==="foil"?"foilQuantity":"holofoilQuantity"]??0)>0);
 
   return (
     <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4" onClick={onClose}>
@@ -170,6 +173,7 @@ export default function CardDetail({
             )}
 
             {onAdd && isIntelligenceRarity(card.rarity) && <a href={`/intelligence?section=research&card=${encodeURIComponent(card.id)}&variant=${variants[0]??"normal"}`} className="block text-sm text-amber-300 hover:underline">AI Market Intelligence →</a>}
+            {personalResearch&&isIntelligenceRarity(card.rarity)&&(ownedVariants.length?ownedVariants:variants).map(variant=><a key={variant} href={`/intelligence?section=research&card=${encodeURIComponent(card.id)}&variant=${variant}&personal=1`} className="block text-sm text-amber-300 hover:underline">Private analysis · {INVENTORY_VARIANT_LABELS[variant]} →</a>)}
             {onAdd && <a href={`/collector?section=wishlist%20%26%20costs&card=${encodeURIComponent(card.id)}`} className="block text-sm text-amber-300 hover:underline">Wishlist, goals & purchase cost →</a>}
             {onAdd && (
               <div className="space-y-2">

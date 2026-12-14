@@ -18,6 +18,8 @@ export function createApp() {
   const app = express();
 
   app.use(cors({ origin: true, credentials: true }));
+  // Intelligence owns a bounded parser and sanitized credential-body errors.
+  app.use("/api/intelligence", intelligenceRouter);
   app.use(express.json({ limit: "100mb" }));
   for (const folder of ["profile-images", "card-images"]) {
     app.use(`/api/profile-images/${folder}`, express.static(path.join(LOCAL_UPLOAD_ROOT, folder)));
@@ -29,7 +31,6 @@ export function createApp() {
   app.use("/api/inventory", inventoryRouter);
   app.use("/api/collector", collectorRouter);
   app.use("/api/selling-prices", sellingPricesRouter);
-  app.use("/api/intelligence", intelligenceRouter);
   app.use("/api/sync", syncRouter);
   app.use("/api/settings", settingsRouter);
   app.use("/api/profile", profileRouter);

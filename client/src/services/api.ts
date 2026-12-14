@@ -264,6 +264,12 @@ export const collector = {
 };
 
 export const intelligence = {
+  personalSettings: () => request<import("../types/intelligence").PersonalAiSettings>("/intelligence/personal-settings",{cache:"no-store"}),
+  savePersonalSettings: (input:{settings?:import("../types/intelligence").AiSettings;key?:string|null}) => request<import("../types/intelligence").PersonalAiSettings>("/intelligence/personal-settings",{method:"POST",cache:"no-store",body:JSON.stringify(input)}),
+  globalSettings: () => request<import("../types/intelligence").GlobalAiSettings>("/intelligence/global-settings",{cache:"no-store"}),
+  saveGlobalSettings: (input:{mode:import("../types/intelligence").GlobalAiSettings["mode"];settings?:import("../types/intelligence").AiSettings;key?:string}) => request<import("../types/intelligence").GlobalAiSettings>("/intelligence/global-settings",{method:"POST",cache:"no-store",body:JSON.stringify(input)}),
+  personalReport: (id:string,variant:string) => request<import("../types/intelligence").ReportView>(`/intelligence/cards/${encodeURIComponent(id)}/personal?${inventoryQuery({variant})}`,{cache:"no-store"}),
+  personalResearch: (id:string,variant:string,overrides:import("../types/intelligence").AiOverrides) => request<import("../types/intelligence").ReportView>(`/intelligence/cards/${encodeURIComponent(id)}/personal`,{method:"POST",cache:"no-store",body:JSON.stringify({variant,overrides})}),
   overview: () => request<import("../types/intelligence").Overview>("/intelligence/overview"),
   bulkStatus: () => request<import("../types/intelligence").BulkResearchStatus>("/intelligence/bulk"),
   checkAiConnection: () => request<import("../types/intelligence").AiConnectionCheck>("/intelligence/bulk/check"),

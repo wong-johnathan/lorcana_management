@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import FilterSheet from "../components/FilterSheet";
+import { AiSettingsFields, aiDefault, modelLabel, searchLabel } from "../components/AiSettingsFields";
 import { DESKTOP_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
 import { INTELLIGENCE_RARITIES } from "../utils/intelligenceRarities";
 import { intelligence } from "../services/api";
@@ -9,7 +10,7 @@ import { displayUsd, getDisplayQuote } from "../utils/currency";
 import { availableInventoryVariants, type InventoryVariant } from "../utils/cardVariants";
 import { cardArtUrl, fallbackCardImage } from "../utils/cardImages";
 import type { InventoryCountSet } from "../types";
-import type { AdvisorCard, AdvisorResult, AiConnectionCheck, BulkAction, CardResearch, Claim, IntelCard, Objective, Opportunity, Overview, ReportView, ResearchPayload } from "../types/intelligence";
+import type { AdvisorCard, AdvisorRequest, AdvisorResult, AiConnectionCheck, AiSettings, BulkAction, CardResearch, Claim, GlobalAiSettings, IntelCard, Objective, Opportunity, Overview, ReportView, ResearchPayload } from "../types/intelligence";
 
 const panel="rounded-xl border border-gray-800 bg-gray-900 p-4 min-w-0";
 const button="rounded-md bg-gray-800 border border-gray-700 px-3 py-2 text-sm hover:bg-gray-700 disabled:opacity-40";
@@ -35,7 +36,7 @@ function useResource<T>(loader:()=>Promise<T>){
  const [data,setData]=useState<T|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[version,setVersion]=useState(0);
  const reload=useCallback(()=>setVersion(v=>v+1),[]);
  useEffect(()=>{let alive=true;setLoading(true);setError("");loader().then(d=>{if(alive)setData(d);}).catch(e=>{if(alive)setError(errorText(e));}).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[loader,version]);
- return {data,loading,error,reload};
+ return {data,loading,error,reload,setData};
 }
 function useDebouncedValue<T>(value:T):T{
  const [debounced,setDebounced]=useState(value);
@@ -81,7 +82,7 @@ function ReportStatus({report,configured,onRefresh,busy,error}:{report:ReportVie
  return <div className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-gray-400" role="status">{messages[report.status]}</p>{configured&&report.status!=="COMPLETED"&&<button className={primary} onClick={onRefresh} disabled={busy||report.status==="PENDING"}>{busy||report.status==="PENDING"?"Researching…":report.status==="NONE"?"Generate AI research":"Retry research"}</button>}</div>{report.failure&&<p role="alert" className="text-sm text-red-300">{report.failure.message}</p>}{error&&<p role="alert" className="text-sm text-red-300">{error}</p>}{report.updatedAt&&<p className="text-xs text-gray-500">Report updated {dateTime(report.updatedAt)}</p>}</div>;
 }
 function ReportBody({payload}:{payload:ResearchPayload}){
- return <div className="space-y-4">{payload.model&&<p className="text-xs text-gray-400">Analysis: {payload.model==="deepseek-v4-pro"?"DeepSeek V4 Pro":"DeepSeek Flash"}{payload.searchProvider?` · Search: ${payload.searchProvider==="deepseek"?"DeepSeek Search":"SearXNG"}`:""}</p>}<div className="border-l-2 border-amber-500 pl-3"><p className="text-sm text-gray-300">{payload.summary.text}<Cite ids={payload.summary.sources} payload={payload}/></p></div><ClaimList label="Positive drivers / bull case" color="text-emerald-300" claims={payload.positives} payload={payload}/><ClaimList label="Risks / bear case" color="text-red-300" claims={payload.risks} payload={payload}/><ClaimList label="Potential catalysts" color="text-amber-300" claims={payload.catalysts} payload={payload}/></div>;
+ return <div className="space-y-4">{payload.model&&<p className="text-xs text-gray-400">Analysis: {modelLabel(payload.model)}{payload.effort?` · Reasoning: ${payload.effort}`:""}{payload.searchProvider?` · Search: ${searchLabel[payload.searchProvider]}`:""}{payload.searchDepth&&payload.searchProvider!=="cached"?` (${payload.searchDepth})`:""}</p>}<div className="border-l-2 border-amber-500 pl-3"><p className="text-sm text-gray-300">{payload.summary.text}<Cite ids={payload.summary.sources} payload={payload}/></p></div><ClaimList label="Positive drivers / bull case" color="text-emerald-300" claims={payload.positives} payload={payload}/><ClaimList label="Risks / bear case" color="text-red-300" claims={payload.risks} payload={payload}/><ClaimList label="Potential catalysts" color="text-amber-300" claims={payload.catalysts} payload={payload}/></div>;
 }
 function OpportunitiesTable({items,open,compact=false}:{items:Opportunity[];open:OpenResearch;compact?:boolean}){
  const desktop=useMediaQuery(DESKTOP_QUERY);
@@ -149,7 +150,9 @@ function BulkResearchPanel({catalogPrintings,asOf,onFinished}:{catalogPrintings:
  </section>;
 }
 function OverviewPanel({open,goScreen}:{open:OpenResearch;goScreen:()=>void}){
- const {data,loading,error,reload}=useResource(intelligence.overview),[period,setPeriod]=useState(30),[previous,setPrevious]=useState(""),[busy,setBusy]=useState(false),[reportError,setReportError]=useState("");
+ const {data:overview,loading,error,reload}=useResource(intelligence.overview),[period,setPeriod]=useState(30),[previous,setPrevious]=useState(""),[busy,setBusy]=useState(false),[reportError,setReportError]=useState("");
+ const data=overview?{...overview,aiConfigured:overview.isOperator===true&&overview.aiConfigured}:null;
+ const [manage,setManage]=useState(false),[settingsRevision,setSettingsRevision]=useState(0);
  usePending(data?.report.status,reload);
  if(!data)return error?<ErrorBox error={error} retry={reload}/>:<Loading>Loading market indicators…</Loading>;
  const latest=data.windows.find(w=>w.days===7),breadth=latest?.compared?latest.rising/latest.compared*100:null;
@@ -162,7 +165,7 @@ function OverviewPanel({open,goScreen}:{open:OpenResearch;goScreen:()=>void}){
  {error&&<ErrorBox error={error} retry={reload}/>}
  {data.asOf&&Date.now()-Date.parse(data.asOf)>2*86400000&&<p role="status" className="rounded border border-amber-700/50 bg-amber-950/30 p-3 text-sm text-amber-200">The latest completed price snapshot is more than two days old. Treat market signals as historical research until the next successful sync.</p>}
  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400"><span>TCGCSV completed source snapshot · {dateTime(data.asOf)}</span><button className={button} onClick={reload} disabled={loading}>{loading?"Refreshing…":"Refresh prices"}</button></div>
- {data.isOperator===true&&<BulkResearchPanel catalogPrintings={data.catalogPrintings} asOf={data.asOf} onFinished={reload}/>}
+ {data.isOperator===true&&<><button type="button" className={button} aria-expanded={manage} onClick={()=>setManage(v=>!v)}>Shared AI settings</button>{manage&&<GlobalSettingsPanel onSaved={()=>{setSettingsRevision(v=>v+1);reload();}}/>}<BulkResearchPanel key={settingsRevision} catalogPrintings={data.catalogPrintings} asOf={data.asOf} onFinished={reload}/></>}
  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3"><Stat label="Market regime" value={data.regime} detail="Based on comparable 7D breadth and median" color={data.regime==="Bullish"?"text-emerald-300":data.regime==="Bearish"?"text-red-300":"text-gray-100"}/><Stat label="AI sentiment index" value={score(data.report.payload?.sentiment.score??null)} detail={data.report.payload?`${data.report.payload.sentiment.samples.length} classified excerpts · ${data.report.payload.sentiment.confidence} confidence`:"No source-cited reading yet"}/><Stat label="7D median price change" value={change(latest?.change??null)} detail={daysLabel(latest?.from??null,data.asOf)} color={tone(latest?.change??null)}/><Stat label="Market breadth" value={breadth===null?"—":breadth.toFixed(1)+"%"} detail={latest?.compared?`${latest.rising} rising · ${latest.falling} falling · ${latest.unchanged} unchanged`:"No comparable printings"}/></div>
  <div className="grid grid-cols-1 lg:grid-cols-[1.65fr_1fr] gap-3"><div className={panel+" space-y-3"}><div className="flex items-start justify-between flex-wrap gap-2"><div><h2 className="font-semibold text-lg">Premium Lorcana market index</h2><p className="text-xs text-gray-400">Chained median returns of matched printings · normalized to 100</p></div><div className="flex gap-1">{[7,30,90].map(p=><button className={p===period?primary:button} key={p} onClick={()=>setPeriod(p)} aria-pressed={p===period}>{p}D</button>)}</div></div>{points.length>1&&<p className="text-2xl font-semibold">{points.at(-1)!.value.toFixed(2)} <span className={"text-sm "+tone(points.at(-1)!.value-100)}>{change(points.at(-1)!.value-100)} over displayed span</span></p>}<Graph points={points} format={v=>v.toFixed(1)} label="Normalized Lorcana market price index"/><p className="text-xs text-gray-400">{data.priced.toLocaleString()} latest priced printings of {data.catalogPrintings.toLocaleString()} premium catalog finishes. Actual dates and matched coverage vary; this is not a volume-weighted market index.</p><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{data.windows.map(w=><div key={w.days} className="rounded-md border border-gray-700 bg-gray-950 p-2"><p className="text-xs text-gray-400">{windowLabel(w.days)} median</p><strong className={tone(w.change)}>{change(w.change)}</strong><p className="text-xs text-gray-500">{w.compared} compared</p></div>)}</div></div>
  <div className={panel+" space-y-3"}><div className="flex items-center justify-between gap-2 flex-wrap"><h2 className="text-lg font-semibold">AI daily briefing</h2><span className="rounded-full border border-gray-700 px-2 py-1 text-xs text-gray-400">{report.payload?.confidence??"Insufficient"} confidence</span></div>{data.previous.length>0&&<label className="block text-xs text-gray-400">Report archive <select className={field+" block w-full mt-1"} value={previous} onChange={e=>setPrevious(e.target.value)}><option value="">Latest snapshot</option>{data.previous.map(r=><option key={r.key} value={r.key}>{dateTime(r.report.payload?.sourceUpdatedAt??r.report.updatedAt)}</option>)}</select></label>}{!previous&&<ReportStatus report={report} configured={data.aiConfigured&&!!data.asOf} onRefresh={refresh} busy={busy} error={reportError}/>} {report.payload&&<><p className="text-xs text-gray-400">Price snapshot {dateTime(report.payload.sourceUpdatedAt)} · generated {dateTime(report.payload.generatedAt)}</p><ReportBody payload={report.payload}/></>}</div></div>
@@ -261,14 +264,82 @@ function Screener({open}:{open:OpenResearch}){
  {!data?(error?null:<Loading>Loading opportunities…</Loading>):<div className={panel} aria-busy={loading||pending}><p className="text-xs text-gray-400">{data.total.toLocaleString()} matched printings · source {dateTime(data.asOf)} {(loading||pending)&&"· Updating…"}</p><OpportunitiesTable open={open} items={data.items}/><div className="flex items-center justify-between gap-2 pt-3"><button className={button} disabled={loading||pending||filters.page<=1} onClick={()=>setFilters(f=>({...f,page:f.page-1}))}>Previous</button><p className="text-sm text-gray-400 text-center">Page {data.page} of {Math.max(1,Math.ceil(data.total/data.limit))}</p><button className={button} disabled={loading||pending||data.page*data.limit>=data.total} onClick={()=>setFilters(f=>({...f,page:f.page+1}))}>Next</button></div></div>}
  </div>;
 }
-function ResearchPanel({cardId,variant,open}:{cardId:string;variant:InventoryVariant;open:OpenResearch}){
+function GlobalSettingsPanel({onSaved}:{onSaved:()=>void}){
+ const {data,error,reload}=useResource(intelligence.globalSettings);
+ const [settings,setSettings]=useState<AiSettings|null>(null),[mode,setMode]=useState<GlobalAiSettings["mode"]|null>(null),[key,setKey]=useState("");
+ const [busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[failure,setFailure]=useState("");
+ if(!data)return error?<ErrorBox error={error} retry={reload}/>:<Loading>Loading shared AI settings…</Loading>;
+ const draft=settings??data.settings??aiDefault,selected=mode??data.mode;
+ const save=async(e:FormEvent)=>{
+   e.preventDefault();setBusy(true);setNotice("");setFailure("");const value=key;setKey("");
+   try{await intelligence.saveGlobalSettings(selected==="stored"?{mode:selected,settings:draft,...(value?{key:value}:{})}:{mode:selected});setMode(null);setSettings(null);setNotice("Shared AI settings saved for new runs.");reload();onSaved();}
+   catch(e){setFailure(errorText(e));}finally{setBusy(false);}
+ };
+ return <form className={panel+" space-y-3 text-sm"} onSubmit={save}>
+   <h2 className="font-semibold">Shared AI credentials and defaults</h2>
+   <p>Operators can use shared credentials manually. Scheduled jobs use the current settings for each new report.</p>
+   {error&&<ErrorBox error={error} retry={reload}/>}{failure&&<p role="alert">{failure}</p>}{notice&&<p role="status">{notice}</p>}
+   {!data.storageAvailable&&<p>Deployment encryption is unavailable. Stored credentials cannot be used.</p>}
+   <fieldset disabled={busy} className="space-y-3">
+   <label>Credential source<select className={field+" block"} value={selected} onChange={e=>{setMode(e.target.value as GlobalAiSettings["mode"]);setKey("");}}><option value="environment">Use server environment (remove stored key)</option><option value="stored">Use an encrypted stored key (no fallback)</option><option value="disabled">Disable shared AI and remove stored key</option></select></label>
+   {selected==="stored"&&<><AiSettingsFields settings={draft} metadata={data} onChange={setSettings} chooseProvider personal={false}/><label>New shared provider key<input className={field+" block w-full"} type="password" autoComplete="off" maxLength={512} value={key} onChange={e=>setKey(e.target.value)} placeholder={data.mode==="stored"&&data.hasKey?"Blank keeps the current key":"Required for stored mode"}/></label></>}
+   <button className={primary} disabled={selected==="stored"&&!data.storageAvailable}>Save shared AI settings</button>
+   </fieldset>
+ </form>;
+}
+function PersonalResearchPanel({cardId,variant}:{cardId:string;variant:InventoryVariant}){
+ const settingsResource=useResource(intelligence.personalSettings);
+ const load=useCallback(()=>intelligence.personalReport(cardId,variant),[cardId,variant]);
+ const {data:view,error:reportError,loading:reportLoading,reload:poll,setData:setReport}=useResource(load);
+ const [busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[error,setError]=useState("");
+ const [defaults,setDefaults]=useState<AiSettings|null>(null),[overrides,setOverrides]=useState<AiSettings|null>(null),[key,setKey]=useState("");
+ usePending(view?.status,poll);
+ const data=settingsResource.data,draft=defaults??data?.settings,run=overrides??data?.settings;
+ const save=async(remove=false)=>{
+   setBusy(true);setError("");setNotice("");const value=key;setKey("");
+   try{await intelligence.savePersonalSettings(remove?{key:null}:{settings:draft,...(value?{key:value}:{})});setDefaults(null);setOverrides(null);settingsResource.reload();setNotice(remove?"Personal key removed. Saved reports remain readable.":"Personal defaults saved.");}
+   catch(e){setError(errorText(e));}finally{setBusy(false);}
+ };
+ const start=async()=>{
+   if(!run)return;
+   const {model,effort,search,depth}=run;
+   setBusy(true);setError("");setNotice("");
+   try{setReport(await intelligence.personalResearch(cardId,variant,{model,effort,search,depth}));}
+   catch(e){setError(errorText(e));}finally{setBusy(false);}
+ };
+ return <section className={panel+" space-y-3 text-sm"}>
+   <h2 className="text-lg font-semibold">Private exact-printing analysis</h2>
+   <p>Only your key pays for private model calls. No holdings, wishlist, or account details are sent. Public evidence from existing shared reports can be reused without a new search.</p>
+   {settingsResource.error&&<ErrorBox error={settingsResource.error} retry={settingsResource.reload}/>}{reportError&&<ErrorBox error={reportError} retry={poll}/>}
+   {error&&<p role="alert" className="text-red-300">{error}</p>}{notice&&<p role="status">{notice}</p>}
+   {data&&draft&&run&&<>
+   {!data.storageAvailable&&<p>Personal key storage is unavailable. Saved reports remain readable.</p>}
+   <details open={!data.hasKey||undefined} className="rounded border border-gray-700 p-3">
+   <summary className="cursor-pointer">Personal AI defaults and key</summary>
+   <form className="mt-3" onSubmit={e=>{e.preventDefault();void save();}}><fieldset disabled={busy} className="space-y-3">
+    <AiSettingsFields settings={draft} metadata={data} onChange={setDefaults} chooseProvider/>
+    <label>New personal provider key<input className={field+" block w-full"} type="password" autoComplete="off" maxLength={512} value={key} onChange={e=>setKey(e.target.value)} placeholder={data.hasKey?"Blank keeps the current key":"Enter your provider key"}/></label>
+    <div className="flex flex-wrap gap-2"><button className={button} disabled={!data.storageAvailable}>Save personal defaults</button>{data.hasKey&&<button type="button" className={button} onClick={()=>void save(true)}>Delete personal key</button>}</div>
+   </fieldset></form></details>
+   {data.hasKey&&data.storageAvailable&&<fieldset disabled={busy||reportLoading||view?.status==="PENDING"} className="space-y-3"><legend>Overrides for this run ({run.provider})</legend>
+    <AiSettingsFields settings={run} metadata={data} onChange={setOverrides}/>
+    <button type="button" className={primary} onClick={()=>void start()}>Run private analysis</button>
+   </fieldset>}
+   </>}
+   {view&&<ReportStatus report={view} configured={false} onRefresh={poll} busy={busy} error=""/>}
+   {view?.payload&&<><ReportBody payload={view.payload}/><EvidenceList payload={view.payload}/></>}
+ </section>;
+}
+function ResearchPanel({cardId,variant,open,personal}:{cardId:string;variant:InventoryVariant;open:OpenResearch;personal:boolean}){
  const [draft,setDraft]=useState("");
  const search=useDebouncedValue(draft.trim());
  const searchLoader=useCallback(()=>intelligence.search(search),[search]);
  const suggestions=useResource(searchLoader);
  const cardLoader=useCallback(()=>cardId?intelligence.card(cardId,variant):Promise.resolve(null),[cardId,variant]);
  const resource=useResource(cardLoader);
- const data=resource.data?.card.id===cardId&&resource.data.variant===variant?resource.data:null;
+ const current=resource.data?.card.id===cardId&&resource.data.variant===variant?resource.data:null;
+ const data=current?{...current,aiConfigured:current.isOperator===true&&current.aiConfigured}:null;
+ const [showPrivate,setShowPrivate]=useState(personal);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[period,setPeriod]=useState(30);
  usePending(data?.report.status,resource.reload);
  useEffect(()=>{setError("");},[cardId,variant]);
@@ -283,6 +354,8 @@ function ResearchPanel({cardId,variant,open}:{cardId:string;variant:InventoryVar
  {!cardId&&<div className={panel+" text-gray-400 text-sm"}>Select an exact card printing to see its research and price history.</div>}
  {data&&<><div className={panel+" space-y-3"}><div className="flex items-center justify-between flex-wrap gap-3"><div><p className="text-xs uppercase tracking-widest text-amber-400">Exact-printing research</p><h2 className="text-2xl font-semibold">{title(data.card)}</h2><p className="text-sm text-gray-400">{data.card.setName} · {data.card.cardNumber} · {data.card.rarity}</p></div><label className="text-xs text-gray-400">Finish<select className={field+" block mt-1"} value={variant} onChange={e=>open(cardId,e.target.value as InventoryVariant)}>{availableInventoryVariants(data.card).map(v=><option value={v} key={v}>{variants[v]}</option>)}</select></label></div><div className="flex items-center flex-wrap gap-2"><Signal item={data.opportunity}/><span className="text-sm text-gray-400">{data.opportunity.reason}</span></div><div className="grid grid-cols-2 lg:grid-cols-4 gap-2"><Stat label="Latest market price" value={money(data.technical.price)} detail={dateTime(data.technical.sourceUpdatedAt)}/><Stat label="30D historical median" value={data.technical.median30===null?"—":money(data.technical.median30)} detail="Reference only, not a price forecast"/><Stat label="Fundamental score" value={score(data.opportunity.fundamentalScore)} detail={data.opportunity.fundamentalCoverage+"% evidence weight assessed"}/><Stat label="AI sentiment score" value={score(data.opportunity.sentimentScore)} detail={data.report.payload?`${data.report.payload.sentiment.samples.length} classified excerpts`:"Awaiting source evidence"}/></div><Link to={`/database/${data.card.id}`} className="text-amber-300 text-sm hover:underline">View card in database →</Link></div>
  <div className="grid grid-cols-1 lg:grid-cols-[1fr_1fr] gap-3"><div className={panel+" space-y-3"}><h2 className="text-lg font-semibold">Fundamental scorecard</h2><p className="text-xs text-gray-400">Weighted assessed factors. No assumed print run, grade population or guaranteed return.</p>{data.report.payload?.pillars.length?data.report.payload.pillars.map(p=><div key={p.key}><div className="flex justify-between gap-2 text-sm"><span>{p.label} <span className="text-gray-500">({p.weight}%)</span></span><span className="font-semibold">{score(p.score)}</span></div><div className="h-2 rounded bg-gray-800 mt-1"><div className="h-2 rounded bg-amber-500" style={{width:(p.score??0)+"%"}}/></div><p className="text-xs text-gray-400 mt-1">{p.reason}<Cite payload={data.report.payload!} ids={p.sources}/></p></div>):<p className="py-4 text-sm text-gray-400">Generate AI card research to assess these factors.</p>}</div><div className={panel+" space-y-3"}><h2 className="text-lg font-semibold">Research thesis · {data.opportunity.confidence} confidence</h2><ReportStatus report={data.report} configured={data.aiConfigured} onRefresh={refresh} busy={busy} error={error}/>{data.report.payload&&<ReportBody payload={data.report.payload}/>}</div></div>
+ <button type="button" className={button} aria-expanded={showPrivate} onClick={()=>setShowPrivate(v=>!v)}>Private AI analysis and settings</button>
+ {showPrivate&&<PersonalResearchPanel key={`${cardId}:${variant}`} cardId={cardId} variant={variant}/>}
  {data.report.payload&&<EvidenceList payload={data.report.payload}/>}
  {!!data.archive?.length&&<div className={panel+" space-y-3"}><h2 className="text-lg font-semibold">Previous card research</h2><p className="text-xs text-gray-400">Compare saved research with today's price. Observed price change is not a realised return.</p>{data.archive.map(a=><details className="border-t border-gray-800 pt-2" key={a.key}><summary className="cursor-pointer text-sm text-amber-300">{dateTime(a.report.payload?.generatedAt??a.report.updatedAt)} · {a.opportunity?.signal??"Historical research"} · {change(a.changeSince)} since report</summary>{a.opportunity&&<p className="text-xs text-gray-400 my-2">Price then {money(a.opportunity.technical.price)} · Fundamentals {score(a.opportunity.fundamentalScore)} · Sentiment {score(a.opportunity.sentimentScore)}</p>}{a.report.payload&&<div className="mt-2 space-y-3"><ReportBody payload={a.report.payload}/><EvidenceList payload={a.report.payload}/></div>}</details>)}</div>}
  <div className={panel+" space-y-3"}><div className="flex justify-between gap-2 flex-wrap"><div><h2 className="text-lg font-semibold">Technical price analysis</h2><p className="text-xs text-gray-400">{data.technical.observations} positive priced observations, completed TCGCSV snapshots only</p></div><div className="flex gap-1">{[7,30,90].map(p=><button key={p} className={p===period?primary:button} aria-pressed={p===period} onClick={()=>setPeriod(p)}>{p}D</button>)}</div></div><Graph points={data.points.filter(p=>data.asOf&&Date.parse(p.date)>=Date.parse(data.asOf)-period*86400000).map(p=>({date:p.date,value:p.price}))} format={v=>money(v)} label="Historical exact-printing market price"/><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{data.technical.changes.map(w=><Stat key={w.days} label={windowLabel(w.days)+" price change"} value={change(w.change)} color={tone(w.change)} detail={daysLabel(w.from,data.asOf)}/>)}</div><div className="grid grid-cols-2 md:grid-cols-3 gap-2">{[["7D observed average",money(data.technical.average7)],["30D observed average",money(data.technical.average30)],["Recorded range",data.technical.low===null?"—":money(data.technical.low)+" – "+money(data.technical.high)],["Drawdown from recorded high",change(data.technical.drawdown)],["Daily volatility (30D)",data.technical.volatility===null?"—":data.technical.volatility.toFixed(2)+"%"],["7D relative market performance",data.technical.relative7===null?"—":data.technical.relative7.toFixed(2)+" pp"]].map(([l,v])=><div key={l} className="rounded border border-gray-800 bg-gray-950 px-3 py-2"><p className="text-xs text-gray-400">{l}</p><p className="font-medium">{v}</p></div>)}</div><p className="text-xs text-gray-400">Missing observations are not filled with assumed prices. The recorded high/low is the available historical range, not guaranteed support or resistance.</p></div>
@@ -299,11 +372,12 @@ function AdvisorRows({items,open,mode}:{items:AdvisorCard[];open:OpenResearch;mo
 }
 function AdvisorPanel({open}:{open:OpenResearch}){
  const {user}=useAuth(),quote=getDisplayQuote(),currency=quote?.currency??"USD",rate=quote?.usdRate??1;
- const [budget,setBudget]=useState("500"),[objective,setObjective]=useState<Objective>("collector"),[request,setRequest]=useState(()=>({budget:Math.floor(500/rate*100)/100,objective:"collector" as Objective,targets:readTargets(user?.id)}));
+ const [budget,setBudget]=useState("500"),[objective,setObjective]=useState<Objective>("collector"),[request,setRequest]=useState<AdvisorRequest>(()=>({budget:Math.floor(500/rate*100)/100,objective:"collector",targets:readTargets(user?.id)}));
  const loader=useCallback(()=>intelligence.advisor(request),[request]),{data,loading,error,reload}=useResource(loader);
- const submit=(e:FormEvent)=>{e.preventDefault();const n=Number(budget);if(Number.isFinite(n)&&n>=0)setRequest({budget:Math.floor(n/rate*100)/100,objective,targets:readTargets(user?.id)});};
+ const submit=(e:FormEvent)=>{e.preventDefault();const n=Number(budget);if(Number.isFinite(n)&&n>=0)setRequest(r=>({...r,budget:Math.floor(n/rate*100)/100,objective,targets:readTargets(user?.id)}));};
  return <div className="space-y-3"><div className={panel+" space-y-3"}><p className="text-xs uppercase tracking-widest text-amber-400">Your portfolio</p><h2 className="text-xl font-semibold">Personal collection advisor</h2><p className="text-sm text-gray-400">Uses only your premium inventory, wishlist, collection targets and shared AI card research. Other rarities are excluded. The budget shortlist is calculated locally on the server; no personal inventory is sent to the AI provider.</p><form onSubmit={submit} className="flex flex-wrap items-end gap-3"><label className="text-xs text-gray-400">Budget ({currency})<input className={field+" block mt-1 w-36"} type="number" required min="0" max={Math.floor(1000000*rate)} step=".01" value={budget} onChange={e=>setBudget(e.target.value)}/></label><label className="text-xs text-gray-400">Objective<select className={field+" block mt-1"} value={objective} onChange={e=>setObjective(e.target.value as Objective)}><option value="collector">Long-term collection</option><option value="wishlist">Wishlist completion</option><option value="momentum">Momentum research</option></select></label><button className={primary} disabled={loading}>Build shortlist</button></form><p className="text-xs text-gray-400">Uses estimated market prices, excluding shipping, tax and fees. Wishlist targets are respected in the wishlist objective. Research only; no purchases or sales are made.</p></div>
  {error&&<ErrorBox error={error} retry={reload}/>}
+ <label className={panel+" block text-sm"}><input type="checkbox" checked={!!request.usePrivateReports} onChange={e=>setRequest(r=>({...r,usePrivateReports:e.target.checked}))}/> Include my recent private reports in the shortlist (no model calls)</label>
  {!data?(error?null:<Loading>Evaluating your collection…</Loading>):<>
  <div className="grid grid-cols-2 md:grid-cols-4 gap-2"><Stat label="Budget" value={money(data.budget)}/><Stat label="Estimated allocation" value={money(data.spent)}/><Stat label="Remaining" value={money(data.remaining)}/><Stat label="Priced premium copies" value={data.pricedCopies.toLocaleString()} detail={data.unpricedCopies+" without price"}/></div>
  <div className={panel}><h2 className="text-lg font-semibold">Ranked acquisition shortlist</h2><p className="text-xs text-gray-400">Source snapshot {dateTime(data.asOf)} · greedy budget allocation, not a guaranteed valuation or optimal portfolio.</p>{loading&&<p role="status" className="text-sm text-gray-400">Refreshing…</p>}{data.shortlist.length===0?<p className="text-sm text-gray-400 py-5">No researched or qualifying candidates fit this goal and budget. Try wishlist completion or research more cards.</p>:<div className="divide-y divide-gray-800">{data.shortlist.map(o=><div key={o.card.id+o.variant} className="py-3"><div className="flex flex-wrap justify-between items-center gap-2"><CardName card={o.card} variant={o.variant}/><div><p className="font-medium">{money(o.total)} <span className="text-xs text-gray-400">{o.quantity} × {money(o.technical.price)}</span></p><Signal item={o}/></div><ResearchButton item={o} open={open}/></div><p className="text-sm text-gray-300 mt-2">{o.advisorReason} {o.owned} owned; {o.fundamentalScore===null?"fundamentals not assessed":`fundamental score ${o.fundamentalScore}/100`}.</p></div>)}</div>}</div>
@@ -314,15 +388,16 @@ function AdvisorPanel({open}:{open:OpenResearch}){
  </div>;
 }
 export default function IntelligencePage(){
+ const {user}=useAuth();
  const [params,setParams]=useSearchParams();
  const section=sections.find(([id])=>id===params.get("section"))?.[0]??"overview";
  const variant=(Object.keys(variants).includes(params.get("variant")??"")?params.get("variant"):"normal") as InventoryVariant;
  const go=(s:Section)=>setParams(s==="overview"?{}:{section:s});
- const open:OpenResearch=(id,v)=>setParams({section:"research",card:id,variant:v});
+ const open:OpenResearch=(id,v)=>setParams({section:"research",card:id,variant:v,...(params.get("personal")==="1"?{personal:"1"}:{})});
  return <main className="mx-auto w-full max-w-7xl min-w-0 space-y-4 p-3 md:p-6">
  <header className="flex flex-wrap justify-between items-start gap-2"><div><p className="text-xs uppercase tracking-widest text-amber-400">✦ AI Market Intelligence</p><h1 className="text-2xl md:text-3xl font-bold">Lorcana market radar</h1><p className="text-sm text-gray-400">Price history, source-cited sentiment and exact-printing research for premium collectibles.</p><div className="flex flex-wrap gap-1.5 mt-2" aria-label="Research rarities">{INTELLIGENCE_RARITIES.map(rarity=><span key={rarity} className="rounded-full bg-amber-950/40 border border-amber-700/40 px-2 py-0.5 text-xs text-amber-300">{rarity}</span>)}</div></div><div className="rounded-full border border-gray-700 px-3 py-1 text-xs text-gray-400">Members only · {getDisplayQuote()?.currency??"USD"}</div></header>
  <nav role="tablist" aria-label="Market intelligence sections" className="flex flex-wrap gap-2 border-b border-gray-800 pb-3">{sections.map(([s,label])=><button type="button" role="tab" aria-controls="intel-panel" id={`intel-tab-${s}`} aria-selected={s===section} className={s===section?primary:button} key={s} onClick={()=>go(s)}>{label}</button>)}</nav>
- <div role="tabpanel" id="intel-panel" aria-labelledby={`intel-tab-${section}`} className="min-w-0">{section==="overview"?<OverviewPanel open={open} goScreen={()=>go("opportunities")}/>:section==="opportunities"?<Screener open={open}/>:section==="research"?<ResearchPanel cardId={params.get("card")??""} variant={variant} open={open}/>:<AdvisorPanel open={open}/>}</div>
+ <div key={user?.id} role="tabpanel" id="intel-panel" aria-labelledby={`intel-tab-${section}`} className="min-w-0">{section==="overview"?<OverviewPanel open={open} goScreen={()=>go("opportunities")}/>:section==="opportunities"?<Screener open={open}/>:section==="research"?<ResearchPanel cardId={params.get("card")??""} variant={variant} open={open} personal={params.get("personal")==="1"}/>:<AdvisorPanel open={open}/>}</div>
  <footer className="text-xs text-gray-500 border-t border-gray-800 pt-3">Market prices are estimates, not verified completed sales. Research signals are conditional and evidence-limited; no automatic trading or guaranteed returns.</footer>
  </main>;
 }

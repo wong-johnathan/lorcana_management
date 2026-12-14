@@ -6,6 +6,7 @@ import { httpFailure } from "../src/services/researchFailure.js";
 import { mockBulkJobs } from "./bulkJobMock";
 import { prismaMock as db,resetPrismaMock } from "./prismaMock";
 import { DAY_MS, INTELLIGENCE_RARITIES, type IntelCard } from "../src/services/intelligenceMetrics.js";
+import { createAiSettings } from "../src/services/aiSettings.js";
 const asOf=new Date("2026-11-30T00:00:00Z");
 const runs=Array.from({length:32},(_,i)=>({id:i+1,sourceUpdatedAt:new Date(+asOf-(31-i)*DAY_MS)}));
 const cards:IntelCard[]=Array.from({length:8},(_,i)=>({id:"card"+i,externalId:i+1,tcgPlayerId:i+1,name:"Card "+i,subtitle:"Variant",cardNumber:`${i+1}/204`,setName:"First",setCode:"1",setNumber:1,rarity:"Enchanted",foilTypes:["None"],imageUrl:"",color:"Amber",cardType:"Character",inkCost:4,abilities:""}));
@@ -29,8 +30,122 @@ function fixture(catalog=cards){
  return {service,reports,generate};
 }
 beforeEach(()=>{resetPrismaMock();vi.stubEnv("DEEPSEEK_API_KEY","test-key");vi.spyOn(console,"error").mockImplementation(()=>{});});
-afterEach(()=>vi.unstubAllEnvs());
+afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();});
 describe("market intelligence service",()=>{
+ it("prioritizes a collection using only the opted-in owner's saved private reports without any provider call",async()=>{
+  const {service}=fixture();
+  const printing=await service.card("card0","normal"),fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
+  db.personalAiReport.findMany.mockImplementation(async ({where})=>where.userId==="alice"?[{cardId:"card0",variant:"normal",status:"COMPLETED",updatedAt:new Date(),payload:{...unavailableResearch({kind:"CARD",card:cards[0],variant:"normal",technical:printing.technical,sourceUpdatedAt:asOf.toISOString()}),fundamentalScore:88,fundamentalCoverage:75}}]:[]);
+  const targets={quantity:1,foilQuantity:1,holofoilQuantity:1};
+  expect((await service.advisor("alice",50,"wishlist",targets)).shortlist[0].fundamentalScore).toBeNull();
+  expect((await service.advisor("alice",50,"wishlist",targets,true)).shortlist[0].fundamentalScore).toBe(88);
+  expect((await service.advisor("bob",50,"wishlist",targets,true)).shortlist[0].fundamentalScore).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+ });
+ it("keeps a pending private exact-printing report and its credential separate from other accounts and shared reports",async()=>{
+  const {service,reports}=fixture();
+  vi.stubEnv("AI_ENCRYPTION_SECRET",Buffer.alloc(32,3).toString("base64"));
+  const personal=new Map();
+  db.personalAiSettings.upsert.mockImplementation(async ({create})=>personal.set(create.userId,create));
+  db.personalAiSettings.findUnique.mockImplementation(async ({where})=>personal.get(where.userId));
+  const reportsByOwner=new Map();
+  const lookup=(key:{userId:string;cardId:string;variant:string})=>JSON.stringify([key.userId,key.cardId,key.variant]);
+  db.personalAiReport.findUnique.mockImplementation(async ({where})=>reportsByOwner.get(lookup(where.userId_cardId_variant)));
+  db.personalAiReport.upsert.mockImplementation(async ({create})=>{const row={...create,updatedAt:new Date()};reportsByOwner.set(lookup(create),row);return row;});
+  db.personalAiReport.updateMany.mockImplementation(async ({where,data})=>{const row=reportsByOwner.get(lookup(where));if(row?.generation===where.generation)Object.assign(row,data);return {count:1};});
+  const settings=createAiSettings(db as unknown as PrismaClient);
+  await settings.savePersonal("alice",{key:"fixture-alice",settings:{provider:"deepseek",model:"deepseek-flash",effort:"low",search:"deepseek",depth:"deep"}});
+  let release!:()=>void;const hold=new Promise<void>(resolve=>{release=resolve;});
+  const fetchMock=vi.fn(async (url:string,_options:RequestInit)=>{
+    await hold;
+    return url.endsWith("/search")?{ok:true,json:async()=>({results:[{title:"Public",url:"https://public.test/post",summary:"Public evidence"}]})}:
+      {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({summary:{text:"Private finding",sources:["S1"]}})}}]})};
+  });vi.stubGlobal("fetch",fetchMock);
+  expect(await service.refreshPersonal("alice","card0","normal",{depth:"standard",effort:"max"})).toMatchObject({status:"PENDING",payload:null});
+  try{
+    expect(await service.personalReport("bob","card0","normal")).toMatchObject({status:"NONE",payload:null});
+    await expect(service.refreshPersonal("bob","card0","normal",{})).rejects.toMatchObject({status:409});
+    await expect(service.refreshPersonal("alice","card1","normal",{})).rejects.toMatchObject({status:429,message:"Private research is busy. Try again shortly."});
+    expect((await service.card("card0","normal")).report.status).toBe("NONE");
+  }finally{release();await service.waitForJobs();}
+  expect((await service.personalReport("alice","card0","normal")).payload?.summary.text).toBe("Private finding");
+  expect((await service.personalReport("bob","card0","normal")).status).toBe("NONE");
+  expect(reports.size).toBe(0);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  expect(fetchMock.mock.calls.every(([,init])=>new Headers(init.headers).get("Authorization")==="Bearer fixture-alice")).toBe(true);
+  const modelBody=JSON.parse(String(fetchMock.mock.lastCall?.[1].body));
+  expect(modelBody).toMatchObject({model:"deepseek-flash",thinking:{type:"enabled"},reasoning_effort:"max"});
+  expect(JSON.stringify(modelBody)).not.toMatch(/alice|fixture-alice|owned|holdings/);
+  });
+  async function cachedPersonalFixture(){
+   const state=fixture();
+   vi.stubEnv("AI_ENCRYPTION_SECRET",Buffer.alloc(32,4).toString("base64"));
+   db.personalAiSettings.upsert.mockImplementation(async ({create})=>{ db.personalAiSettings.findUnique.mockResolvedValue(create); return create; });
+   await createAiSettings(db as unknown as PrismaClient).savePersonal("alice",{key:"fixture-private-key"});
+   db.personalAiReport.upsert.mockImplementation(async ({create})=>({...create,updatedAt:new Date()}));
+   const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
+   return {...state,fetchMock};
+  }
+  it.each([["PENDING",1],["COMPLETED",1],["FAILED",10],["UNAVAILABLE",10],["PENDING",11]] as const)("does not spend on a %s private report last updated %i minute(s) ago",async(status,minutes)=>{
+   const {service,fetchMock}=await cachedPersonalFixture();
+   db.personalAiReport.findUnique.mockResolvedValue({status,updatedAt:new Date(Date.now()-minutes*60_000),payload:{}});
+   const run=service.refreshPersonal("alice","card0","normal",undefined);
+   if(status==="PENDING"&&minutes===1)await expect(run).resolves.toMatchObject({status:"PENDING",payload:null});
+   else await expect(run).rejects.toMatchObject({status:429,message:"This printing is in its research cooldown."});
+   expect(db.personalAiReport.upsert).not.toHaveBeenCalled();
+   expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it.each(["P2034","P2002"])("releases the private run reservation after a database conflict (%s) without spending",async code=>{
+   const {service,fetchMock}=await cachedPersonalFixture();
+   db.personalAiReport.findUnique.mockResolvedValue(null);
+   db.personalAiReport.upsert.mockRejectedValueOnce({code});
+   await expect(service.refreshPersonal("alice","card0","normal",{})).rejects.toMatchObject({status:429,message:"Research changed concurrently. Refresh its status before retrying."});
+   expect(fetchMock).not.toHaveBeenCalled();
+   await expect(service.refreshPersonal("alice","card0","normal",{})).resolves.toMatchObject({status:"PENDING"});
+   await service.waitForJobs();
+   expect(db.personalAiReport.updateMany).toHaveBeenCalledWith({where:{userId:"alice",cardId:"card0",variant:"normal",generation:expect.any(String)},data:{status:"UNAVAILABLE",payload:expect.objectContaining({evidence:[]})}});
+   expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("does not search, reuse stale evidence, or expose an OpenAI response body on private billing failure",async()=>{
+   const {service,reports,fetchMock}=await cachedPersonalFixture();
+   await createAiSettings(db as unknown as PrismaClient).savePersonal("alice",{key:"fixture-private-openai",settings:{provider:"openai",model:"gpt-4.1-mini",effort:"none",search:"cached",depth:"standard"}});
+   const evidence=[5,20,31].map((age,index)=>({id:`S${index+1}`,url:`https://public.test/${index}`,domain:"public.test",title:"Public evidence",excerpt:"Example",category:"Community",retrievedAt:new Date(Date.now()-age*DAY_MS).toISOString(),publishedAt:null}));
+   reports.set("prior",{kind:"CARD",cardId:"card0",variant:"normal",status:"COMPLETED",updatedAt:new Date(),payload:{evidence}});
+   const json=vi.fn().mockResolvedValue({error:"fixture-private-openai"});
+   fetchMock.mockResolvedValue({ok:false,status:402,json});
+   await expect(service.refreshPersonal("alice","card0","normal",{})).resolves.toMatchObject({status:"PENDING"});
+   await service.waitForJobs();
+   expect(fetchMock).toHaveBeenCalledTimes(1);
+   const [url,init]=fetchMock.mock.calls[0];
+   expect(url).toBe("https://api.openai.com/v1/chat/completions");
+   expect(init.headers.Authorization).toBe("Bearer fixture-private-openai");
+   const body=JSON.parse(init.body);
+   expect(body).not.toHaveProperty("reasoning_effort");
+   expect(body).toMatchObject({model:"gpt-4.1-mini",max_completion_tokens:2400,store:false});
+   expect(JSON.parse(body.messages[1].content).evidence).toEqual([evidence[0],{...evidence[1],recentQuery:false}]);
+   expect(json).not.toHaveBeenCalled();
+   expect(db.personalAiReport.updateMany).toHaveBeenCalledExactlyOnceWith({where:{userId:"alice",cardId:"card0",variant:"normal",generation:expect.any(String)},data:{status:"FAILED",payload:{failure:{message:"OpenAI model returned HTTP 402 — Insufficient provider account balance. Check billing before retrying.",stop:true}}}});
+   expect(reports.size).toBe(1);
+  });
+ it("scheduled runs honor stored credentials immediately and never fall back after disable or decryption failure",async()=>{
+  fixture();
+  vi.stubEnv("AI_ENCRYPTION_SECRET",Buffer.alloc(32,2).toString("base64"));
+  vi.stubEnv("INTELLIGENCE_DAILY_CARDS","0");
+  db.globalAiSettings.upsert.mockImplementation(async ({create})=>{db.globalAiSettings.findUnique.mockResolvedValue(create);return create;});
+  const settings=createAiSettings(db as unknown as PrismaClient),service=createIntelligenceService(db as unknown as PrismaClient);
+  const opts={provider:"openai",model:"gpt-5.4-mini",effort:"none",search:"searxng",depth:"standard"};
+  const fetchMock=vi.fn(async (url:URL|string,_init?:RequestInit)=>typeof url==="string"?{ok:false,status:401}:{ok:true,text:async()=>'<article class="result"><h3><a href="https://source.test/post">Public evidence</a></h3><p class="content">Public excerpt</p></article>'});
+  vi.stubGlobal("fetch",fetchMock);
+  await settings.saveGlobal("operator",{mode:"stored",settings:opts,key:"fixture-operator"});
+  await service.daily();
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  expect(fetchMock.mock.lastCall?.[0]).toBe("https://api.openai.com/v1/chat/completions");
+  expect(fetchMock.mock.lastCall?.[1]).toMatchObject({headers:{Authorization:"Bearer fixture-operator"}});
+  vi.stubEnv("AI_ENCRYPTION_SECRET","");
+  expect(await settings.globalRun()).toBeNull();
+  await settings.saveGlobal("operator",{mode:"disabled"});
+  await service.daily();expect(fetchMock).toHaveBeenCalledTimes(3);
+ });
  it("loads one cached market dataset and computes data for all tabs",async()=>{
   const {service}=fixture();
   const overview=await service.overview();

@@ -11,6 +11,74 @@ const raw={summary:{text:"Interpretation",sources:["S1","fake"]},positives:[{tex
 const html=(domain:string)=>`<article class="result"><h3><a href="https://${domain}/post">Lorcana market</a></h3><p class="content">Discussion about collector demand</p><time datetime="2026-11-01"></time></article><article class="result"><h3><a href="javascript:alert(1)">Unsafe</a></h3><p class="content">Unsafe</p></article>`;
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();});
 describe("source-grounded intelligence",()=>{
+ it("does not use the shared SearXNG endpoint when personal web search is not explicitly configured",async()=>{
+  vi.stubEnv("SEARXNG_URL","https://shared-search.test");
+  vi.stubEnv("AI_PERSONAL_SEARXNG_URL","");
+  const fetchMock=vi.fn().mockResolvedValue({ok:false,status:503});vi.stubGlobal("fetch",fetchMock);
+  await expect(generateResearch(requestCard,{key:"personal-fixture",private:true,settings:{provider:"openai",model:"gpt-5.4-mini",effort:"none",search:"searxng",depth:"standard"}},sources)).rejects.toThrow("Personal SearXNG is not configured");
+  expect(fetchMock).not.toHaveBeenCalled();
+ });
+ it("does not downgrade failed private web search to a cached-only analysis",async()=>{
+  vi.stubEnv("SEARXNG_URL","https://shared-search.test");
+  vi.stubEnv("AI_PERSONAL_SEARXNG_URL"," https://private-search.test/searxng/ ");vi.stubEnv("DEEPSEEK_API_KEY","shared-fixture");
+  const f=vi.fn().mockResolvedValue({ok:false,status:503});vi.stubGlobal("fetch",f);
+  await expect(generateResearch(requestCard,{key:"personal-fixture",private:true,settings:{provider:"openai",model:"gpt-5.4-mini",effort:"none",search:"searxng",depth:"deep"}},sources)).rejects.toThrow(/SearXNG/);
+  expect(f).toHaveBeenCalledTimes(4);
+  for(const [url,init] of f.mock.calls){
+   expect(url.origin).toBe("https://private-search.test");
+   expect(url.pathname).toBe("/searxng/search");
+   expect(init.redirect).toBe("error");
+   expect(new Headers(init.headers).has("Authorization")).toBe(false);
+  }
+ });
+ it("uses only the supplied OpenAI credential and cached public evidence",async()=>{
+  vi.stubEnv("DEEPSEEK_API_KEY","shared-fixture");
+  const f=vi.fn().mockResolvedValue({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(raw)}}]})});vi.stubGlobal("fetch",f);
+  const result=await generateResearch(requestCard,{key:"personal-fixture",settings:{provider:"openai",model:"gpt-5.4-mini",effort:"xhigh",search:"cached",depth:"standard"}},sources);
+  expect(f).toHaveBeenCalledTimes(1);
+  const [url,init]=f.mock.calls[0]; expect(url).toBe("https://api.openai.com/v1/chat/completions");
+  expect(init.headers.Authorization).toBe("Bearer personal-fixture");expect(init.redirect).toBe("error");
+  expect(JSON.parse(init.body)).toMatchObject({model:"gpt-5.4-mini",reasoning_effort:"xhigh",max_completion_tokens:12288,store:false,response_format:{type:"json_object"}});
+  expect(result.payload).toMatchObject({model:"gpt-5.4-mini",searchProvider:"cached",sentiment:{score:75}});
+ });
+ it("rejects DeepSeek web search for an OpenAI run before any outbound request",async()=>{
+  vi.stubEnv("DEEPSEEK_API_KEY","fixture-shared");
+  const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
+  await expect(generateResearch(requestCard,{key:"fixture-private",private:true,settings:{provider:"openai",model:"gpt-5.4-mini",effort:"none",search:"deepseek",depth:"standard"}},sources)).rejects.toMatchObject({failure:{message:"DeepSeek Search requires a DeepSeek key.",stop:true}});
+  expect(fetchMock).not.toHaveBeenCalled();
+ });
+ it("filters credentials from model evidence and rejects echoed credentials in the response",async()=>{
+  const key="fixture-private-echo";
+  const run={key,private:true,settings:{provider:"openai",model:"gpt-5.4-mini",effort:"none",search:"cached",depth:"standard"}} as const;
+  const contaminated={...sources[1],excerpt:`Public snippet with ${key}`};
+  const fetchMock=vi.fn().mockResolvedValue({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({summary:{text:key,sources:["S1"]}})}}]})});
+  vi.stubGlobal("fetch",fetchMock);
+  await expect(generateResearch(requestCard,run,[contaminated])).resolves.toMatchObject({status:"UNAVAILABLE",payload:{evidence:[]}});
+  expect(fetchMock).not.toHaveBeenCalled();
+  await expect(generateResearch(requestCard,run,[sources[0],contaminated,sources[0]])).rejects.toMatchObject({failure:{message:"OpenAI model returned a report that could not be safely stored. Retry after a short wait.",stop:false}});
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const [,init]=fetchMock.mock.calls[0];
+  expect(init.body).not.toContain(key);
+  expect(JSON.parse(JSON.parse(init.body).messages[1].content).evidence).toEqual([sources[0]]);
+ });
+ it("sanitizes private provider failures without falling back to shared reasoning",async()=>{
+  vi.stubEnv("DEEPSEEK_API_KEY","fixture-shared");
+  const run={key:"fixture-private",private:true,settings:{provider:"openai",model:"gpt-5.4-mini",effort:"none",search:"cached",depth:"standard"}} as const;
+  const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
+  const timeout=new DOMException("fixture-private", "TimeoutError");
+  const invalid=new Error("fixture-private");
+  fetchMock.mockRejectedValueOnce(timeout).mockRejectedValueOnce(invalid)
+    .mockResolvedValueOnce({ok:true,json:async()=>{throw timeout;}})
+    .mockResolvedValueOnce({ok:true,json:async()=>{throw invalid;}});
+  for(const message of ["timed out.","could not connect (network or DNS error).","timed out.","returned invalid JSON."]){
+    await expect(generateResearch(requestCard,run,sources)).rejects.toMatchObject({failure:{message:expect.stringContaining(`OpenAI model ${message}`),stop:false}});
+  }
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+  for(const [url,init] of fetchMock.mock.calls){
+    expect(url).toBe("https://api.openai.com/v1/chat/completions");
+    expect(init.headers.Authorization).toBe("Bearer fixture-private");
+  }
+ });
  it("only accepts cited evidence and computes coverage/sentiment without inventing unknowns",()=>{
   const p=validateResearch(raw,requestCard,sources);
   expect(p.summary.sources).toEqual(["S1"]);expect(p.positives).toHaveLength(1);expect(p.risks).toHaveLength(1);

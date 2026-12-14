@@ -6,7 +6,7 @@ import IntelligencePage from "../pages/IntelligencePage";
 import type { AdvisorResult, BulkResearchJob, BulkResearchStatus, CardResearch, IntelCard, Opportunity, Overview, ReportView, Technical } from "../types/intelligence";
 import { intelligence } from "../services/api";
 vi.mock("../context/AuthContext",()=>({useAuth:()=>({user:{id:"user",username:"collector"}})}));
-vi.mock("../services/api",()=>({intelligence:{overview:vi.fn(),opportunities:vi.fn(),search:vi.fn(),card:vi.fn(),research:vi.fn(),briefing:vi.fn(),advisor:vi.fn(),bulkStatus:vi.fn(),checkAiConnection:vi.fn(),bulkStart:vi.fn(),bulkControl:vi.fn()}}));
+vi.mock("../services/api",()=>({intelligence:{overview:vi.fn(),opportunities:vi.fn(),search:vi.fn(),card:vi.fn(),research:vi.fn(),briefing:vi.fn(),advisor:vi.fn(),bulkStatus:vi.fn(),checkAiConnection:vi.fn(),bulkStart:vi.fn(),bulkControl:vi.fn(),personalSettings:vi.fn(),savePersonalSettings:vi.fn(),globalSettings:vi.fn(),saveGlobalSettings:vi.fn(),personalReport:vi.fn(),personalResearch:vi.fn()}}));
 const now="2026-11-30T00:00:00Z";
 const card:IntelCard={id:"a",name:"Elsa",subtitle:"Spirit",cardNumber:"1/204",setName:"First",setCode:"1",rarity:"Enchanted",foilTypes:["None","Lava"],imageUrl:""};
 const changes=[1,7,30,90].map(days=>({days,from:"2026-11-01T00:00:00Z",change:days===90?null:7}));
@@ -27,6 +27,37 @@ beforeEach(()=>{
  vi.mocked(intelligence.advisor).mockResolvedValue(advisor);
 });
 describe("Market intelligence workspace",()=>{
+ it("lets operators save an explicit shared credential mode without displaying the key",async()=>{
+  const user=userEvent.setup();
+  vi.mocked(intelligence.overview).mockResolvedValue({...overview,isOperator:true});
+  vi.mocked(intelligence.bulkStatus).mockResolvedValue({configured:false,job:null});
+  const config={mode:"environment" as const,hasKey:true,storageAvailable:true,searxngConfigured:false,configured:true,error:null,settings:null,models:{deepseek:{"deepseek-flash":["off","high"]},openai:{"gpt-5.4-mini":["none","medium"]}}};
+  vi.mocked(intelligence.globalSettings).mockResolvedValue(config);
+  vi.mocked(intelligence.saveGlobalSettings).mockResolvedValue({...config,mode:"stored"});
+  show();await user.click(await screen.findByRole("button",{name:"Shared AI settings"}));
+  await user.selectOptions(await screen.findByLabelText("Credential source"),"stored");
+  const key=screen.getByLabelText("New shared provider key");expect(key).toHaveAttribute("type","password");
+  await user.type(key,"fixture-only");await user.click(screen.getByRole("button",{name:"Save shared AI settings"}));
+  expect(intelligence.saveGlobalSettings).toHaveBeenCalledWith({mode:"stored",key:"fixture-only",settings:{provider:"deepseek",model:"deepseek-flash",effort:"off",search:"cached",depth:"standard"}});
+  expect(await screen.findByText("Shared AI settings saved for new runs.")).toBeInTheDocument();
+  expect(screen.queryByDisplayValue("fixture-only")).not.toBeInTheDocument();
+ });
+ it("lets a non-operator override reasoning and search independently for a private printing run",async()=>{
+  const user=userEvent.setup();
+  vi.mocked(intelligence.card).mockResolvedValue({...detail,report:none,isOperator:false});
+  vi.mocked(intelligence.personalSettings).mockResolvedValue({hasKey:true,storageAvailable:true,searxngConfigured:true,models:{openai:{"gpt-5.4-mini":["none","high"]},deepseek:{}},settings:{provider:"openai",model:"gpt-5.4-mini",effort:"none",search:"cached",depth:"standard"}});
+  vi.mocked(intelligence.personalReport).mockResolvedValue(none);
+  vi.mocked(intelligence.personalResearch).mockResolvedValue({...report,payload:{...payload,model:"gpt-5.4-mini",summary:{text:"Private report",sources:["S1"]}}});
+  show("/intelligence?section=research&card=a&variant=normal&personal=1");
+  const run=within(await screen.findByRole("group",{name:"Overrides for this run (openai)"}));
+  await user.selectOptions(run.getByLabelText("Reasoning effort"),"high");
+  await user.selectOptions(run.getByLabelText("Search depth"),"deep");
+  await user.click(screen.getByRole("button",{name:"Run private analysis"}));
+  expect(intelligence.personalResearch).toHaveBeenCalledWith("a","normal",{model:"gpt-5.4-mini",effort:"high",search:"cached",depth:"deep"});
+  expect(await screen.findByText("Private report")).toBeInTheDocument();
+  expect(screen.queryByRole("button",{name:"Generate AI research"})).not.toBeInTheDocument();
+  expect(within(run.getByLabelText("Evidence search")).queryByRole("option",{name:/DeepSeek Search/})).not.toBeInTheDocument();
+ });
  it("links each opportunity to its exact card and uses the cached artwork with fallback",async()=>{
   const pictured={...card,id:"card with space",imageUrl:"https://source.test/card.jpg"};
   vi.mocked(intelligence.opportunities).mockResolvedValue({asOf:now,items:[{...opportunity,card:pictured},opportunity],total:2,page:1,limit:40,rarities:["Iconic","Enchanted","Special","Promo","Epic"]});
@@ -215,7 +246,7 @@ describe("Market intelligence workspace",()=>{
  });
  it("supports a direct printing research link and asynchronous report generation",async()=>{
   const user=userEvent.setup();
-  vi.mocked(intelligence.card).mockResolvedValueOnce({...detail,report:none});
+  vi.mocked(intelligence.card).mockResolvedValueOnce({...detail,report:none,isOperator:true});
   vi.mocked(intelligence.research).mockResolvedValue({...none,status:"PENDING"});
   show("/intelligence?section=research&card=a&variant=normal");
   await user.click(await screen.findByRole("button",{name:"Generate AI research"}));

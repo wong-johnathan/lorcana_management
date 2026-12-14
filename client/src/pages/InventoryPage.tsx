@@ -266,6 +266,7 @@ export default function InventoryPage() {
           card={detailCard}
           onClose={handleCloseDetail}
           currentQuantity={entryByCardId.get(detailCard.id)}
+          personalResearch
         />
       )}
 

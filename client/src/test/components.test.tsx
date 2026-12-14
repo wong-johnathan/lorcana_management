@@ -531,6 +531,9 @@ describe("presentational components", () => {
     expect(screen.getByRole("link",{name:/AI Market Intelligence/})).toHaveAttribute("href",expect.stringContaining("/intelligence?section=research"));
     rerender(<MemoryRouter><CardDetail card={makeCard({rarity:"Promo"})} onClose={vi.fn()}/></MemoryRouter>);
     expect(screen.queryByRole("link",{name:/AI Market Intelligence/})).not.toBeInTheDocument();
+    expect(screen.queryByRole("link",{name:/Private analysis/})).not.toBeInTheDocument();
+    rerender(<MemoryRouter><CardDetail card={makeCard({rarity:"Promo",foilTypes:["None","Lava"]})} onClose={vi.fn()} personalResearch currentQuantity={{quantity:0,foilQuantity:0,holofoilQuantity:2}}/></MemoryRouter>);
+    expect(screen.getByRole("link",{name:/Private analysis/})).toHaveAttribute("href","/intelligence?section=research&card=card_1&variant=holofoil&personal=1");
   });
 
   it("normalizes CardDetail numeric fields on blur and navigates to detail", async () => {

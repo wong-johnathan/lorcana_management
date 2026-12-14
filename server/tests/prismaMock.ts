@@ -3,6 +3,10 @@ import { vi } from "vitest";
 export const prismaMock = {
   $transaction: vi.fn(async (callback: (tx: typeof prismaMock) => unknown) => callback(prismaMock)),
   $queryRaw: vi.fn(),
+  globalAiSettings: {findUnique:vi.fn(),upsert:vi.fn()},
+  personalAiSettings: {findUnique:vi.fn(),upsert:vi.fn()},
+  aiSettingsAudit: {create:vi.fn()},
+  personalAiReport: {findUnique:vi.fn(),findMany:vi.fn(),upsert:vi.fn(),updateMany:vi.fn()},
   marketIntelligenceBulkJob: { findUnique: vi.fn(), upsert: vi.fn(), updateMany: vi.fn() },
   marketIntelligenceReport: { findUnique: vi.fn(), findMany: vi.fn(), upsert: vi.fn(), update: vi.fn() },
   userSellingPriceSettings: { findUnique: vi.fn(), upsert: vi.fn() },
@@ -73,6 +77,7 @@ export const prismaMock = {
 };
 
 vi.mock("@prisma/client", () => ({
+  Prisma:{DbNull:null},
   PrismaClient: vi.fn(function PrismaClient() {
     return prismaMock;
   }),
