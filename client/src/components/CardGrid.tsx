@@ -214,7 +214,7 @@ export default function CardGrid({
               )}
 
               {isOwned && (
-                <div className="absolute top-1 right-1 bg-amber-500 text-black text-xs font-bold px-1.5 py-0.5 rounded">
+                <div className={`absolute right-1 ${renderExtras ? "top-12" : "top-1"} bg-amber-500 text-black text-xs font-bold px-1.5 py-0.5 rounded`}>
                   {totalInventoryCount(qty)}x
                 </div>
               )}

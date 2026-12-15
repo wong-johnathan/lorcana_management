@@ -457,6 +457,23 @@ test("private activity stays responsive with a long username and remains absent 
   await expect(page.getByRole("button", { name: /wipe/i })).toHaveCount(0);
 });
 
+test("opens the PSA 10 shortcut with the original eBay SG auction filters", async ({ page, context }) => {
+  // The new tab loads the shortcut outside the original page's API mocks.
+  await context.route("**/api/auth/config", route => route.fulfill({ json: { registrationEnabled: true, googleClientId: null } }));
+  await context.route("https://www.ebay.com.sg/**", route => route.fulfill({ body: "eBay" }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/market-movers?rarity=Iconic");
+  const shortcut = page.getByRole("link", { name: "PSA 10 slabs" });
+  await expect(shortcut).toHaveAttribute("href", "/psa10");
+  const original = "https://www.ebay.com.sg/sch/i.html?_nkw=lorcana&_sacat=0&_from=R40&LH_Auction=1&_sop=1&LH_PrefLoc=2&rt=nc&_udlo=19&Grade=10&_dcat=183454";
+  await expect(page.getByRole("link", { name: "All Grade 10" })).toHaveAttribute("href", original);
+  const opened = page.waitForEvent("popup");
+  await shortcut.click();
+  const tab = await opened;
+  await expect(tab).toHaveURL(original.replace("lorcana", "lorcana+%22PSA+10%22"));
+  await expect(page).toHaveURL(/market-movers\?rarity=Iconic/);
+});
+
 test("anonymous user views phase-one price movers", async ({ page }) => {
   await page.goto("/market-movers");
   await expect(page.getByRole("heading", { name: "Price Movers" })).toBeVisible();
@@ -782,6 +799,18 @@ test("stars whole families with prices hidden and clears only after confirmation
   await page.goto("/database");
   const star = page.getByRole("button", { name: /Star all printings of Mickey Mouse — Brave Little Tailor · The First Chapter/ });
   const filter = page.getByLabel("Playability");
+  const tile = star.locator("..");
+  const quantity = tile.getByText("1x", { exact: true });
+  await expect(quantity).toBeVisible();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const bounds = (await tile.boundingBox())!;
+    const button = (await star.boundingBox())!;
+    const badge = (await quantity.boundingBox())!;
+    expect(bounds.x + bounds.width - button.x - button.width).toBeLessThan(10);
+    expect(button.y - bounds.y).toBeLessThan(10);
+    expect(badge.y).toBeGreaterThan(button.y + button.height);
+  }
   await star.click();
   await expect(page.getByText(/1 Playable · 2 printings/)).toBeVisible();
   await expect(page.getByRole("button", { name: /^Unstar all/ })).toHaveCount(2);
