@@ -6,6 +6,7 @@ A personal card inventory system for **Disney Lorcana TCG** collectors. Track yo
 
 - **📊 Collection Tracking** — Track normal and foil/enchanted quantities separately. Stats dashboard shows unique cards, total count, and per-set completion breakdowns.
 - **🔍 Full Card Database** — Browse every Lorcana card ever released with rich filtering by set, color, rarity, type, character, and ownership status (Owned / Not Owned).
+- **eBay Singapore auctions** — Open **Movers** to browse Lorcana Grade 10 auctions ending soonest. Bookmark or share `/psa10` for listings matching “PSA 10”.
 - **Playable stars** — Star a card in the Database to mark all its reprints and variants. Paste a [decklist](docs/private-selling-prices.md#import-and-export-playables) to add, remove or replace stars. Export your Playables as a text file.
 - **Private Selling Prices** — Signed-in accounts can compare TCGplayer USD market quotes with private suggestions in SGD or a custom currency from [their own rules and Playable tags](docs/private-selling-prices.md).
 - **👥 Multi-User** — Each collector gets their own account with JWT auth. Inventories are isolated per user.

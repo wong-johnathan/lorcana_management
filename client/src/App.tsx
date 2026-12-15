@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
 import Layout from "./components/Layout";
+import { Psa10Redirect } from "./components/EbayAuctions";
 import LoginPage from "./pages/LoginPage";
 import { lazy, Suspense } from "react";
 const IntelligencePage = lazy(() => import("./pages/IntelligencePage"));
@@ -26,6 +27,7 @@ export default function App() {
 
   return (
     <Routes>
+      <Route path="/psa10" element={<Psa10Redirect />} />
       <Route element={<Layout />}>
         <Route path="/database" element={<DatabasePage />} />
         <Route path="/database/:cardId" element={<CardDetailPage />} />

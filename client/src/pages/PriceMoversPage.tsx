@@ -2,6 +2,7 @@ import { displayUsd } from "../utils/currency";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import CardDetail from "../components/CardDetail";
+import { EbayAuctions } from "../components/EbayAuctions";
 import { cards as cardsApi } from "../services/api";
 import type { Card, PriceMoverField, PriceMoverType, PriceMoverWindow, PriceMoversResponse } from "../types";
 import { cardImageUrl, fallbackCardImage } from "../utils/cardImages";
@@ -120,8 +121,13 @@ export default function PriceMoversPage() {
   return (
     <div className="max-w-6xl mx-auto px-4 py-6 space-y-6">
       <div>
-        <p className="text-xs uppercase tracking-widest text-amber-400">TCGCSV market movement</p>
-        <h1 className="text-2xl font-bold text-gray-100">Price Movers</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs uppercase tracking-widest text-amber-400">TCGCSV market movement</p>
+            <h1 className="text-2xl font-bold text-gray-100">Price Movers</h1>
+          </div>
+          <EbayAuctions />
+        </div>
         <p className="mt-1 text-sm text-gray-400">
           Global view: rank cards by movement between the latest completed snapshot and the selected historical window.
         </p>
