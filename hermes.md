@@ -146,13 +146,13 @@ High-level completed work in this repo:
 - Public collection sharing with read-only database-style card grid.
 - Master-set cost calculator with variant/rarity selection, price-field selection, drilldown modals, and CSV export.
 - Production Docker Compose, nginx reverse proxy, GitHub Actions CI/CD, and DockerHub image publishing.
-- Old scanner flows were removed from this repo.
+- Old scanner flows were removed. The standalone browser experiment in `spikes/002-artwork-lab/` compares pHash, ORB and MobileNetV3 on uploads, synthetic tests and a single camera capture. See its README for build and verification commands.
 - Marketplace, enquiry/messaging, in-app notifications, Extras for Sale listings, and profile trade references were removed end to end (code, routes, UI, tests, and tables) via the `20261010141500_remove_marketplace_and_messages` migration. The app is deliberately scoped to the card database, inventory, price tracking, Market Intelligence, and outbound links to TCGplayer/CardTrader/Cardmarket/eBay.
 
 ## Known constraints and traps
 
 - **Marketplace and messaging are intentionally absent.** Do not reintroduce listings, enquiries, offers, reservations, notifications, or profile references. `MarketplaceLink` is only the outbound card-shop link button; its name is legacy.
-- **Scanner code is intentionally absent.** Do not reintroduce Gemini scanning, no-LLM scanning, OpenCV/Tesseract deps, scanner routes, or `/scan` pages unless explicitly requested.
+- **Production scanner routes are intentionally absent.** Keep the artwork lab isolated from the production client, API and inventory. Its OpenCV and ONNX runtimes, model, reference data and test images are build outputs. Do not commit them or add production scanner dependencies without an explicit request.
 - **LorcanaJSON coverage gap:** It covers expansion/quest sets, not all promos/championship/league/event exclusives. Promo support needs a supplemental source/seed plan.
 - **tcgcsv data can be partial:** Some group price endpoints return missing data. That is often upstream data absence, not a local bug.
 - **New sets may lack `tcgPlayerId`:** Price sync depends on LorcanaJSON external links. If IDs are missing, price matching will be zero even when tcgcsv has prices.
