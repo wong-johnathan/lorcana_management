@@ -1,0 +1,9 @@
+.cache/
+__pycache__/
+.venv/
+site/vendor/
+site/thumbs/
+site/samples/
+site/*.json
+site/*.bin
+site/*.onnx

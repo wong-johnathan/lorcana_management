@@ -9,3 +9,6 @@ test-results
 .playwright-mcp/
 # Generated OCR index (run: npm run generate-ocr-index)
 client/src/modules/beta/ocr/data/ocr-index.json
+
+# Generated scanner, staged only for Vite and the nginx build
+/client/public/beta/artwork-test/
