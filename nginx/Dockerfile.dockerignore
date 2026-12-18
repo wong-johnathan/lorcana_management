@@ -1,0 +1,16 @@
+.git
+client/node_modules
+client/dist
+client/coverage
+client/test-results
+client/playwright-report
+client/public/beta/artwork-test
+spikes/002-artwork-lab/.cache
+spikes/002-artwork-lab/.venv
+spikes/002-artwork-lab/site/vendor
+spikes/002-artwork-lab/site/thumbs
+spikes/002-artwork-lab/site/samples
+spikes/002-artwork-lab/site/*.json
+spikes/002-artwork-lab/site/*.bin
+spikes/002-artwork-lab/site/*.onnx
+spikes/002-artwork-lab/verify.py

@@ -117,7 +117,11 @@ def verify(url, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--holdout-csv", type=Path)
+    parser.add_argument("--url", help="Test the running integration at its full scanner URL")
     args = parser.parse_args()
+    if args.url:
+        verify(args.url, args.holdout_csv)
+        raise SystemExit(0)
     with ThreadingHTTPServer(
         ("127.0.0.1", 0), partial(Handler, directory=str(SITE))
     ) as server:

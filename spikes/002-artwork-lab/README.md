@@ -2,6 +2,16 @@
 
 This standalone experiment stops at phase 4. It indexes card art, matches uploads, compares three methods and captures a single card from a live browser camera. It has no login, inventory access or write endpoint. It does not infer foil finish.
 
+## Phone testing at `/beta/artwork-test`
+
+Open the path directly in Safari or Chrome over HTTPS. Tap **Open camera** and grant access. If the phone opens a messaging app's embedded browser, open the URL in the system browser. The page is accessible without login to anyone who can access this deployment. The route uses the site's origin and a separate document so the scanner's CSP does not change the React application's policy. History lives in the current tab.
+
+The nginx image includes a cached Python build stage for the catalog and browser tools. Generated files go under `/beta/artwork-test/`. The bare route, a trailing slash and a refresh all serve the same scanner. The existing database and inventory routes do not load these files. No Python service is needed at runtime. A cold build requires network access and may take several minutes. Rebuild the artwork stage without its layer cache to refresh the catalog.
+
+For local Vite development, run the Python setup below through `build.py` once before `npm run dev` or `npm run build` in `client/`. Both commands stage the files from the lab. Without generated assets the lightweight client shows setup instructions at this path. For Docker Compose the nginx service on port 80 builds the complete lab. Use a trusted HTTPS proxy for phone access.
+
+To run the simulated camera test against the packaged route, use `python verify.py --url http://127.0.0.1:4173/beta/artwork-test` with the Vite preview running on port 4173 and the same sample files available locally.
+
 ## Run locally
 
 Use Python 3.12 on a system with wheels for the packages in `requirements.txt`. From the repository root on Linux or macOS run
