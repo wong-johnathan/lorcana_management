@@ -230,7 +230,11 @@ export const settings = {
 };
 
 export const profile = {
-  get: () => request<UserProfile>("/profile/me"),
+  get: () => request<UserProfile & { hasPrivateReport?: boolean }>("/profile/me"),
+  checkPrivateReport: (session: AuthSession, signal: AbortSignal) =>
+    request<void>("/profile/me/private-report", { method: "HEAD", cache: "no-store", signal }, session),
+  privateReport: (session: AuthSession, signal: AbortSignal) =>
+    request<{ iv: string; ciphertext: string }>("/profile/me/private-report", { cache: "no-store", signal }, session),
   update: (data: UserProfileUpdate) =>
     request<UserProfile>("/profile/me", {
       method: "PUT",
