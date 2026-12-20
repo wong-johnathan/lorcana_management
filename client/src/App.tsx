@@ -4,6 +4,7 @@ import Layout from "./components/Layout";
 import { Psa10Redirect } from "./components/EbayAuctions";
 import LoginPage from "./pages/LoginPage";
 import { lazy, Suspense } from "react";
+const PrivateReportPage = lazy(() => import("./pages/PrivateReportPage"));
 const IntelligencePage = lazy(() => import("./pages/IntelligencePage"));
 const CollectorPage = lazy(() => import("./pages/CollectorPage"));
 import InventoryPage from "./pages/InventoryPage";
@@ -40,6 +41,7 @@ export default function App() {
             <Route path="/inventory" element={<InventoryPage />} />
             <Route path="/collector" element={<Suspense fallback={<div className="p-4">Loading collector workspace…</div>}><CollectorPage /></Suspense>} />
             <Route path="/profile" element={<SettingsPage />} />
+            <Route path="/profile/report" element={<Suspense fallback={null}><PrivateReportPage /></Suspense>} />
             <Route path="/settings" element={<Navigate to="/profile" replace />} />
           </>
         ) : (

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { inventory as inventoryApi, profile as profileApi, settings as settingsApi } from "../services/api";
 import type { InventoryPolicy, ProfileImageUpload, UserProfile, UserProfileUpdate, UserSettings } from "../types";
 import ProfileForm from "../components/profile/ProfileForm";
@@ -12,6 +12,7 @@ import { useAuth } from "../context/AuthContext";
 export default function SettingsPage() {
   const { user, googleClientId, linkGoogleAccount, deleteAccount } = useAuth();
   const navigate = useNavigate();
+  const [reportOwnerId, setReportOwnerId] = useState<string | null>(null);
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [keepPolicy, setKeepPolicy] = useState<InventoryPolicy | null>(null);
@@ -28,6 +29,7 @@ export default function SettingsPage() {
     Promise.all([settingsApi.get(), profileApi.get(), inventoryApi.getPolicy()])
       .then(([nextSettings, nextProfile, nextPolicy]) => {
         setSettings(nextSettings);
+        if (nextProfile.hasPrivateReport && user) setReportOwnerId(user.id);
         setProfile(nextProfile);
         setKeepPolicy(nextPolicy);
       })
@@ -175,6 +177,12 @@ export default function SettingsPage() {
   return (
     <div className="max-w-3xl mx-auto p-4 space-y-6">
       <h2 className="text-lg font-semibold">Profile Settings</h2>
+      {reportOwnerId && reportOwnerId === user?.id && (
+        <Link to="/profile/report" className="block rounded-xl border border-amber-700/60 bg-amber-950/20 p-4 text-amber-200 hover:border-amber-400">
+          <span className="block font-semibold">Private report →</span>
+          <span className="text-sm text-gray-300">Open with your report key file</span>
+        </Link>
+      )}
       <div className={`rounded-lg border p-3 text-sm ${user?.emailVerifiedAt ? "border-emerald-900 bg-emerald-950/40 text-emerald-300" : "border-amber-900 bg-amber-950/30 text-amber-200"}`}>
         {user?.emailVerifiedAt
           ? `Email verified${user.email ? `: ${user.email}` : ""}`

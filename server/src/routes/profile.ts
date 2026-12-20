@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import privateReport from "../data/private-report.json";
 import { Router, Response } from "express";
 import { PrismaClient } from "@prisma/client";
 import { authenticateToken, AuthRequest } from "../middleware/auth.js";
@@ -108,11 +110,45 @@ function exposesContactFields(body: Record<string, unknown>): boolean {
   return VISIBILITY_FIELDS.some((field) => body[field] === true);
 }
 
+// Keep the login out of the UI and the report key out of both builds.
+// This digest identifies an account, it is not a secret or a decryption key.
+const reportOwner = "7f694982c3b7352f25c8cb34852ce625a35db68afc23e238c1da308c3164f4de";
+const issuedAt = new Date("2026-12-20T11:34:02.000Z");
+
+async function canReadReport(req: AuthRequest): Promise<boolean> {
+  const user = req.user;
+  if (!user?.userId || typeof user.username !== "string" ||
+      createHash("sha256").update(user.username).digest("hex") !== reportOwner) return false;
+  const account = await prisma.user.findUnique({
+    where: { id: user.userId },
+    select: { username: true, disabledAt: true, createdAt: true },
+  });
+  // A new registration after deletion cannot inherit the original account's report.
+  return !!account && account.disabledAt === null && account.username === user.username &&
+    account.createdAt <= issuedAt;
+}
+
+profileRouter.get("/me/private-report", async (req: AuthRequest, res: Response) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
+  if (!await canReadReport(req)) {
+    res.status(404).json({ error: "Report unavailable" });
+    return;
+  }
+  if (req.method === "HEAD") {
+    res.status(204).end();
+    return;
+  }
+  res.json(privateReport);
+});
+
 profileRouter.get("/me", async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user!.userId;
     const profile = await prisma.userProfile.findUnique({ where: { userId } });
-    res.json(serializeOwnerProfile(profile));
+    res.set("Cache-Control", "private, no-store").vary("Authorization");
+    const result = serializeOwnerProfile(profile);
+    if (await canReadReport(req)) result.hasPrivateReport = true;
+    res.json(result);
   } catch (error) {
     console.error("Profile get error:", error);
     res.status(500).json({ error: "Internal server error" });
