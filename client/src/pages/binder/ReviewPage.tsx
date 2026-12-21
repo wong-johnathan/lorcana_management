@@ -5,7 +5,7 @@ import { cardArtUrl, fallbackCardImage } from "../../utils/cardImages";
 import { SELLING_FINISHES, type SellingFinish } from "../../utils/sellingPrices";
 import { Icon } from "./Icons";
 import { PhotoPreview } from "./PhotoPreview";
-import { cardName, dollars, exportCsv, priceRow, selectCard, validMultiplier, type Photo, type Row } from "./review";
+import { cardName, dollars, exportCsv, priceRange, priceRow, quotes, selectCard, validMultiplier, type Photo, type Row } from "./review";
 
 function Dialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -25,7 +25,7 @@ function Dialog({ title, close, children }: { title: string; close: () => void; 
 
 function CardImage({ card }: { card?: BinderCard }) {
   return card && cardArtUrl(card) ? <img key={card.id} loading="lazy" className="binder-card" src={cardArtUrl(card)}
-    alt="" onError={event => fallbackCardImage(event, card)} /> : <span className="binder-card">?</span>;
+    alt={cardName(card)} onError={event => fallbackCardImage(event, card)} /> : <span className="binder-card">?</span>;
 }
 
 function CardPicker({ row, select, close }: { row?: Row; select: (card: BinderCard) => void; close: () => void }) {
@@ -59,7 +59,14 @@ function CardPicker({ row, select, close }: { row?: Row; select: (card: BinderCa
       {options?.map(card => <button className="card-option" key={card.id} onClick={() => select(card)}>
         <CardImage card={card} />
         <span><strong>{cardName(card)}</strong><small>{card.cardNumber} · {card.rarity}</small>
-          <small>{card.setName}</small></span>
+          <small>{card.setName}</small>
+          <span className="picker-quotes">
+            {quotes(card).map(quote => <span key={quote.finish}>
+              {SELLING_FINISHES[quote.finish]} <b>{quote.marketUsd == null ? "No price" : "$" + quote.marketUsd.toFixed(2)}</b>
+            </span>)}
+          </span>
+          {row?.previews.length === 1 && row.previews[0].id === card.id && <small className="suggestion">Suggested printing</small>}
+        </span>
         {row?.card?.id === card.id && <Icon name="check" />}
       </button>)}
     </div>}
@@ -88,9 +95,11 @@ export default function Review({ rows, photos, onChange, onBack, onReset }: Prop
   const [viewing, setViewing] = useState<number>();
   const [message, setMessage] = useState("");
   const prices = rows.map(priceRow);
-  const total = prices.reduce((sum, p) => sum + (p.cents ?? 0n), 0n);
+  const minTotal = prices.reduce((sum, p) => sum + (p.min ?? 0n), 0n);
+  const maxTotal = prices.reduce((sum, p) => sum + (p.max ?? 0n), 0n);
+  const estimated = prices.some(p => p.estimate);
   const copies = rows.reduce((sum, row, i) => sum + (prices[i].validQuantity ? Number(row.quantity) : 0), 0);
-  const unpriced = prices.filter(p => p.cents === null).length;
+  const unpriced = prices.filter(p => p.min === null).length;
   const invalid = prices.some(p => !p.valid);
   const unscanned = photos.filter(p => !p.pockets).length;
   const empty = photos.flatMap((p, i) => p.pockets?.length === 0 ? [i + 1] : []);
@@ -116,8 +125,8 @@ export default function Review({ rows, photos, onChange, onBack, onReset }: Prop
           <p>Matching copies are combined across photos.</p>
         </div>
         <div className="binder-total">
-          <small>{unpriced ? "Priced subtotal" : "Estimated total"} · USD</small>
-          <strong>{unpriced === rows.length ? "—" : "$" + dollars(total)}</strong>
+          <small>{unpriced ? "Estimated subtotal" : "Estimated total"} · USD</small>
+          <strong>{unpriced === rows.length ? "—" : priceRange(dollars(minTotal), dollars(maxTotal))}</strong>
         </div>
       </div>
       <div className="ink-bar review-tools">
@@ -134,6 +143,7 @@ export default function Review({ rows, photos, onChange, onBack, onReset }: Prop
       <div className="review-messages" role="status">
         {!!unscanned && <p>{unscanned} unscanned {unscanned === 1 ? "photo" : "photos"} excluded. <button className="ink-link" onClick={onBack}>Return to photos</button></p>}
         {!!empty.length && <p>No cards detected in {empty.length === 1 ? "photo" : "photos"} {empty.join(", ")}.</p>}
+        {estimated && <p className="estimate-note">Confirm suggested printings or tap the artwork to compare prices.</p>}
         {!!unpriced && <p>{unpriced} {unpriced === 1 ? "row is" : "rows are"} excluded from the total. Check printings, prices and inputs.</p>}
         {invalid && <p className="ink-error">Enter a whole quantity from 1 to 9,999 and a multiplier from 0 to 1,000.</p>}
         {message && <p>{message}</p>}
@@ -143,17 +153,30 @@ export default function Review({ rows, photos, onChange, onBack, onReset }: Prop
           <span>Card &amp; printing</span><span>Finish</span><span>TCG market</span><span>Quantity</span><span>Multiplier</span><span>Total</span>
         </div>}
       {rows.map((row, index) => {
-        const { variants, validQuantity, market, unit, cents } = prices[index];
+        const { variants, validQuantity, market, unit, min, max, alternatives, finishes, estimate } = prices[index];
+        const images = (row.card ? [row.card] : alternatives).filter(cardArtUrl).slice(0, 2);
+        const photo = row.pages[0];
+        const printing = row.card?.cardNumber ?? (alternatives.length === 1
+          ? "Suggested · " + alternatives[0].cardNumber.split(" • ")[0]
+          : alternatives.length ? `Compare ${alternatives.length} printings` : "Choose printing");
         return <article key={row.id} className="binder-grid binder-row" aria-label={row.title}>
           <div className="binder-identity">
-            <CardImage card={row.card} />
+            {images.length ? <button className="card-preview" aria-label={`View printings of ${row.title}`} onClick={() => setPicker({ row })}>
+              {images.map(card => <CardImage key={card.id} card={card} />)}
+            </button> : photo !== undefined ?
+              <button className="page-preview" aria-label={`View source for ${row.title}`} onClick={() => setViewing(photo)}>
+                <PhotoPreview image={photos[photo].image} index={photo} />
+              </button> : <CardImage card={row.card} />}
             <div>
               <strong>{row.title}</strong>
               <button className={`ink-link ${row.card ? "" : "choose-card"}`}
                 aria-label={`Choose printing for ${row.title}`} onClick={() => setPicker({ row })}>
-                {row.card ? row.card.cardNumber : "Choose printing"} <Icon name="edit" />
+                {printing} <Icon name="edit" />
               </button>
               <div className="photo-links">
+                {alternatives.length === 1 && <button className="confirm-printing"
+                  aria-label={`Confirm ${alternatives[0].cardNumber} for ${row.title}`}
+                  onClick={() => choose(alternatives[0], row)}>Confirm</button>}
                 {row.pages.map(i => <button key={i} onClick={() => setViewing(i)}>Photo {i + 1}</button>)}
               </div>
             </div>
@@ -163,23 +186,26 @@ export default function Review({ rows, photos, onChange, onBack, onReset }: Prop
               <select value={row.finish} aria-label={`Finish for ${row.title}`}
                 onChange={e => choose(row.card!, row, e.target.value as SellingFinish)}>
                 {variants.map(v => <option key={v.finish} value={v.finish}>{SELLING_FINISHES[v.finish]}</option>)}
-              </select> : variants.length ? SELLING_FINISHES[variants[0].finish] : "—"}
+              </select> : variants.length ? SELLING_FINISHES[variants[0].finish] : finishes.join(" / ") || "Unknown"}
           </div>
-          <div className="market"><small>TCG market</small>{market != null ? "$" + market.toFixed(2) : row.card ? "No price" : "—"}</div>
+          <div className="market"><small>TCG market</small>
+            {market != null ? "$" + market.toFixed(2) : estimate?.market ?? (row.card || alternatives.length ? "No price" : "Match needed")}
+          </div>
           <label className="qty"><small>Quantity</small><input type="number" min="1" max="9999" step="1" inputMode="numeric"
             value={row.quantity} aria-invalid={!validQuantity} aria-label={`Quantity for ${row.title}`}
             onChange={e => update(row, { quantity: e.target.value })} /></label>
           <label className="mult"><small>Multiplier</small><input type="number" min="0" max="1000" step="any" inputMode="decimal"
             value={row.multiplier} aria-invalid={!validMultiplier(row.multiplier)} aria-label={`TCG multiplier for ${row.title}`}
             onChange={e => update(row, { multiplier: e.target.value })} /></label>
-          <div className="row-total"><small>Total</small><strong>{cents === null ? "—" : "$" + dollars(cents)}</strong>
+          <div className="row-total"><small>Total</small><strong>{min === null || max === null ? "—" : priceRange(dollars(min), dollars(max))}</strong>
+            {estimate && <span>Estimate</span>}
             {unit && <span>${unit} each</span>}</div>
           <button className="ink-icon remove-row" aria-label={`Remove ${row.title}`}
             onClick={() => { onChange(rows.filter(r => row !== r)); setMessage(""); }}><Icon name="delete" /></button>
         </article>;
       })}
       <div className="ink-bar table-footer">
-        <p>Prices use TCGplayer market in USD. Check finishes against your binder.</p>
+        <p>Prices use TCGplayer market in USD. {estimated ? "Unconfirmed prices stay blank in the CSV." : "Check finishes against your binder."}</p>
         <button className="ink-button primary" onClick={() => saveCsv(rows)} disabled={!rows.length || invalid}>
           <Icon name="download" />Export CSV</button>
       </div>

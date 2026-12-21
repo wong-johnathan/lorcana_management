@@ -8,6 +8,7 @@ export type Row = {
   pages: number[];
   candidates: BinderCard[];
   card?: BinderCard;
+  previews: BinderCard[];
   finish: SellingFinish;
   quantity: string;
   multiplier: string;
@@ -23,16 +24,18 @@ export function quotes(card: BinderCard, multiplier = 1) {
   }, false);
 }
 
+export const titleKey = (title: string) => title.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
 export function groupPhotos(photos: Photo[]): Row[] {
   const groups = new Map<string, Row>();
-  const titleKey = (title: string) => title.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  const pockets = photos.flatMap((photo, page) => (photo.pockets ?? []).map(({ detection, confident, candidates }) => {
+  const suggestions = new Map<string, Set<string>>();
+  const pockets = photos.flatMap((photo, page) => (photo.pockets ?? []).map(({ detection, confident, candidates, visualIds }) => {
     const card = confident ? candidates[0] : undefined;
     const title = cardName(card ?? detection) || "Unidentified card";
     const key = titleKey(title);
     // Don't combine e.g. two unreadable Mickey Mouse subtitles on the name alone.
     const fullTitle = detection.name && (detection.subtitle || candidates.some(c => titleKey(cardName(c)) === key));
-    return { page, card, title, candidates, key: fullTitle ? key : "" };
+    return { page, card, title, candidates, visualIds, key: fullTitle ? key : "" };
   }));
 
   // An unreadable footer can give the same card a different candidate order
@@ -55,15 +58,32 @@ export function groupPhotos(photos: Photo[]): Row[] {
     const id = card ? "card-" + card.id : key ? "check-" + key : "unknown-" + index;
     let row = groups.get(id);
     if (!row) {
-      row = { id, title, card, candidates: [], pages: [], quantity: "0", multiplier: "1",
+      row = { id, title, card, candidates: [], previews: [], pages: [], quantity: "0", multiplier: "1",
         finish: card ? quotes(card)[0]?.finish ?? "normal" : "normal" };
       groups.set(id, row);
+    }
+    // A readable copy or visual match can suggest a printing for the group.
+    // Conflicting hints still need a choice, even if they share an illustration.
+    const hints = pocket.card ? [pocket.card.id] : pocket.visualIds;
+    if (!card && hints?.length) {
+      if (!suggestions.has(id)) suggestions.set(id, new Set());
+      for (const hint of hints) suggestions.get(id)!.add(hint);
     }
     if (!row.pages.includes(page)) row.pages.push(page);
     for (const candidate of candidates) {
       if (!row.candidates.some(other => other.id === candidate.id)) row.candidates.push(candidate);
     }
     row.quantity = String(Number(row.quantity) + 1);
+  }
+  for (const row of groups.values()) {
+    if (row.card) continue;
+    // A partial name or spelling suggestion is useful in the picker, but not a quote.
+    const key = titleKey(row.title);
+    const matches = row.candidates.filter(c => titleKey(cardName(c)) === key);
+    const hints = suggestions.get(row.id);
+    const likely = matches.filter(c => hints?.has(c.id));
+    row.previews = likely.length ? likely : matches;
+    row.candidates = [...row.previews, ...row.candidates.filter(c => !row.previews.includes(c))];
   }
   return [...groups.values()];
 }
@@ -76,11 +96,30 @@ export function priceRow(row: Row) {
   const quantity = Number(row.quantity);
   const validQuantity = Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= 9999;
   const valid = validQuantity && validMultiplier(row.multiplier);
-  const variants = row.card ? quotes(row.card, valid ? Number(row.multiplier) : 1) : [];
+  const multiplier = valid ? Number(row.multiplier) : 1;
+  const extended = (amount: string) => BigInt(amount.replace(".", "")) * BigInt(quantity);
+  const variants = row.card ? quotes(row.card, multiplier) : [];
   const quote = variants.find(q => q.finish === row.finish);
   const unit = valid ? quote?.suggestedPrice : null;
-  const cents = unit ? BigInt(unit.replace(".", "")) * BigInt(quantity) : null;
-  return { variants, validQuantity, valid, market: quote?.marketUsd, unit, cents };
+  const cents = unit ? extended(unit) : null;
+  // Keep estimates separate from confirmed fields used for merging and CSV.
+  const alternatives = row.previews;
+  const possible = alternatives.flatMap(card => quotes(card, multiplier));
+  const priced = possible.flatMap(({ marketUsd, suggestedPrice }) =>
+    marketUsd == null || suggestedPrice == null ? [] : [{ marketUsd, suggestedPrice }])
+    .sort((a, b) => a.marketUsd - b.marketUsd);
+  const low = priced[0], high = priced.at(-1);
+  const estimate = low && high ? {
+    market: priceRange(low.marketUsd.toFixed(2), high.marketUsd.toFixed(2)),
+    min: valid ? extended(low.suggestedPrice) : null,
+    max: valid ? extended(high.suggestedPrice) : null,
+  } : undefined;
+  const finishes = [...new Set(possible.map(v => SELLING_FINISHES[v.finish]))];
+  return {
+    variants, validQuantity, valid, market: quote?.marketUsd, unit, cents,
+    alternatives, estimate, finishes,
+    min: cents ?? estimate?.min ?? null, max: cents ?? estimate?.max ?? null,
+  };
 }
 
 // When correcting a match, keep the existing price rule for an identical row.
@@ -93,12 +132,16 @@ export function selectCard(rows: Row[], card: BinderCard, row?: Row, finish = qu
   }
   const next = {
     ...(row ?? { id: crypto.randomUUID(), pages: [], candidates: [], quantity: "1", multiplier: "1" }),
-    card, finish, title: cardName(card),
+    card, finish, title: cardName(card), previews: [],
   };
   return row ? rows.map(r => r === row ? next : r) : [...rows, next];
 }
 
 export const dollars = (cents: bigint) => `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`;
+
+export function priceRange(low: string, high: string) {
+  return low === high ? "$" + low : `$${low} – $${high}`;
+}
 
 export function exportCsv(rows: Row[]) {
   const cells = rows.map(row => {

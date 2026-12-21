@@ -12,6 +12,11 @@ function card(externalId: number, name: string, subtitle: string, cardNumber: st
 
 const pegasus = card(775, "Pegasus", "Gift for Hercules", "84/204 • EN • 4");
 const reprint = card(2020, "Pegasus", "Gift for Hercules", "84/204 • EN • 9");
+const promo: BinderCard = {
+  ...card(2451, "Pegasus", "Gift for Hercules", "1/C2 • EN • 9"),
+  foilTypes: ["Tempest"],
+  prices: [{ ...pegasus.prices[0], variant: "Holofoil", marketPrice: 79.16 }],
+};
 
 function copies(count: number, first: BinderCard, ...others: BinderCard[]): Pocket[] {
   const confident = !others.length;
@@ -49,6 +54,7 @@ it("combines readable and unreadable copies of a single title and holds the pric
   const mixed = groupPhotos([page("one", ...copies(1, pegasus, reprint)), page("two", ...copies(2, reprint))]);
   expect(mixed).toHaveLength(1);
   expect(mixed[0]).toMatchObject({ title: "Pegasus – Gift for Hercules", quantity: "3", pages: [0, 1] });
+  expect(mixed[0].previews).toEqual([reprint]);
   expect(priceRow(mixed[0]).cents).toBeNull();
 
   const action = card(1, "A Whole New World", "", "195/204 • EN • 1");
@@ -58,6 +64,86 @@ it("combines readable and unreadable copies of a single title and holds the pric
   const [partial] = copies(1, pegasus, reprint);
   partial.detection.subtitle = "";
   expect(groupPhotos([page("two", partial, partial)])).toHaveLength(2);
+});
+
+it("prioritizes consistent artwork across photos without exporting a suggested printing or price", () => {
+  const [pocket] = copies(1, pegasus, promo);
+  const [row] = groupPhotos([
+    page("one", { ...pocket, visualIds: [promo.id] }),
+    page("two", ...copies(2, promo, pegasus).map(p => ({ ...p, visualIds: [promo.id] }))),
+  ]);
+  expect(row.card).toBeUndefined();
+  expect(row).toMatchObject({ previews: [promo], candidates: [promo, pegasus], quantity: "3" });
+  expect(priceRow(row)).toMatchObject({
+    alternatives: [promo], finishes: ["Holofoil"], cents: null,
+    estimate: { market: "$79.16", min: 23748n, max: 23748n },
+  });
+  expect(exportCsv([row]).split("\r\n")[1]).toBe('"Pegasus – Gift for Hercules","","","3","1","","","","1, 2"');
+
+  const [chosen] = selectCard([row], pegasus, row);
+  expect(chosen.previews).toEqual([]);
+  expect(priceRow(chosen)).toMatchObject({
+    estimate: undefined, alternatives: [], market: 0.35, unit: "0.35", cents: 105n, min: 105n, max: 105n,
+  });
+  expect(exportCsv([chosen])).toContain('"84/204 • EN • 4","Normal","3","1","0.35","0.35","1.05","1, 2"');
+});
+
+it("keeps a tied pair of promos in the estimate across photos while offering all printings", () => {
+  const other = { ...promo, id: "2455", prices: [{ ...promo.prices[0], marketPrice: 21.13 }] };
+  const [pocket] = copies(1, pegasus, promo, other);
+  const [row] = groupPhotos([
+    page("one", { ...pocket, visualIds: [promo.id, other.id] }),
+    page("two", { ...pocket, visualIds: [other.id, promo.id] }),
+  ]);
+  expect(row.candidates).toEqual([promo, other, pegasus]);
+  expect(priceRow(row)).toMatchObject({
+    alternatives: [promo, other], estimate: { market: "$21.13 – $79.16", min: 4226n, max: 15832n },
+  });
+});
+
+it("keeps conflicting artwork or printing hints unresolved and scales both bounds after unit rounding", () => {
+  const [pocket] = copies(1, promo, pegasus);
+  for (const other of [{ ...pocket, visualIds: [pegasus.id] }, copies(1, pegasus)[0]]) {
+    const [row] = groupPhotos([page("one", { ...pocket, visualIds: [promo.id] }), page("two", other)]);
+    expect(row.card).toBeUndefined();
+    expect(priceRow({ ...row, multiplier: "1.5" })).toMatchObject({
+      alternatives: [promo, pegasus], finishes: ["Holofoil", "Normal", "Cold Foil"],
+      estimate: { market: "$0.35 – $79.16", min: 106n, max: 23748n },
+      cents: null, min: 106n, max: 23748n,
+    });
+    expect(priceRow({ ...row, quantity: "" })).toMatchObject({
+      estimate: { market: "$0.35 – $79.16", min: null, max: null }, min: null, max: null,
+    });
+  }
+});
+
+it("estimates only full title matches and ignores visual hints for incomplete or misspelled titles", () => {
+  const [pocket] = copies(1, pegasus, { ...promo, subtitle: "Other version" });
+  const [exact] = groupPhotos([page("one", pocket)]);
+  expect(exact.card).toBeUndefined();
+  expect(exact.previews).toEqual([pegasus]);
+  expect(priceRow(exact).estimate).toEqual({ market: "$0.35", min: 35n, max: 35n });
+  for (const subtitle of ["", "Gift for Herculess"]) {
+    const [row] = groupPhotos([page("one", {
+      ...pocket, visualIds: [pegasus.id], detection: { ...pocket.detection, subtitle },
+    })]);
+    expect(priceRow(row)).toMatchObject({ alternatives: [], estimate: undefined, min: null, max: null });
+  }
+});
+
+it("excludes absent quotes from ranges while retaining a genuine zero market price", () => {
+  const missing = { ...pegasus, prices: [] };
+  const zero = { ...reprint, prices: [{ ...reprint.prices[0], marketPrice: 0 }] };
+  const [row] = groupPhotos([page("one", ...copies(1, missing, zero, promo))]);
+  expect(priceRow(row)).toMatchObject({
+    estimate: { market: "$0.00 – $79.16", min: 0n, max: 7916n }, cents: null, min: 0n, max: 7916n,
+  });
+  const [unpriced] = groupPhotos([page("one", ...copies(1, missing, {
+    ...reprint, prices: [{ ...reprint.prices[0], marketPrice: null }],
+  }))]);
+  expect(priceRow(unpriced)).toMatchObject({ estimate: undefined, min: null, max: null });
+  const [chosen] = selectCard([row], zero, row);
+  expect(priceRow(chosen)).toMatchObject({ market: 0, unit: "0.00", cents: 0n, min: 0n, max: 0n });
 });
 
 it("merges an explicit choice only into the same printing and finish, keeping its multiplier", () => {
