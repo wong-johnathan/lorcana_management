@@ -21,6 +21,7 @@ services:
       DATABASE_URL: postgresql://lorcana:${POSTGRES_PASSWORD:-lorcana}@db:5432/lorcana_inventory
       JWT_SECRET: ${JWT_SECRET}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      BINDER_PUBLIC_SCANS: ${BINDER_PUBLIC_SCANS:-false}
       AI_ENCRYPTION_SECRET: ${AI_ENCRYPTION_SECRET:-}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-v4-pro}
       AI_SEARCH_PROVIDER: ${AI_SEARCH_PROVIDER:-deepseek}

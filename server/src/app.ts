@@ -2,6 +2,7 @@ import path from "node:path";
 import express from "express";
 import cors from "cors";
 import { authRouter } from "./routes/auth.js";
+import { binderRouter } from "./routes/binder.js";
 import { cardsRouter } from "./routes/cards.js";
 import { cardImagesRouter } from "./routes/cardImages.js";
 import { collectorRouter } from "./routes/collector.js";
@@ -20,6 +21,7 @@ export function createApp() {
   app.use(cors({ origin: true, credentials: true }));
   // Intelligence owns a bounded parser and sanitized credential-body errors.
   app.use("/api/intelligence", intelligenceRouter);
+  app.use("/api/binder", binderRouter);
   app.use(express.json({ limit: "100mb" }));
   for (const folder of ["profile-images", "card-images"]) {
     app.use(`/api/profile-images/${folder}`, express.static(path.join(LOCAL_UPLOAD_ROOT, folder)));

@@ -1,0 +1,82 @@
+import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+
+const route = "/beta/binder-test";
+const card = {
+  id: "pegasus", externalId: 775, name: "Pegasus", subtitle: "Gift for Hercules",
+  cardNumber: "84/204 • EN • 4", setCode: "4", setName: "Ursula’s Return", rarity: "Common",
+  foilTypes: ["None", "Silver"], imageUrl: "",
+  prices: [{ variant: "Normal", marketPrice: 0.35 }, { variant: "Foil", marketPrice: 1.1 }],
+};
+const pocket = {
+  detection: { name: card.name, subtitle: card.subtitle, number: "", setCode: "", uncertain: true },
+  candidates: [card], confident: false,
+};
+
+test("phone uploads, partial retry, deduplication, correction and pricing stay in the beta", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let scans = 0;
+  const requests: string[] = [];
+  await page.route("**/api/**", async intercept => {
+    const req = intercept.request();
+    const path = new URL(req.url()).pathname;
+    requests.push(path);
+    if (path === "/api/auth/config") return intercept.fulfill({ json: {} });
+    if (path === "/api/binder/access") return intercept.fulfill({ json: { publicScans: true } });
+    if (path === "/api/cards") return intercept.fulfill({ json: { cards: [card] } });
+    expect(path).toBe("/api/binder/scan");
+    expect(req.headers()["content-type"]).toBe("image/jpeg");
+    expect(req.postDataBuffer()?.subarray(0, 3).toString("hex")).toBe("ffd8ff");
+    scans++;
+    if (scans === 2) return intercept.fulfill({ status: 502, json: { error: "Could not read photo" } });
+    return intercept.fulfill({ json: { pockets: scans === 1 ? [pocket] : [pocket, pocket] } });
+  });
+  await page.goto(route);
+  const png = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
+  const file = (name: string) => ({ name, mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  const input = page.locator("input[type=file]");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await expect(button("Choose photos")).toBeEnabled();
+  await input.setInputFiles([file("one.png"), file("two.png"), file("extra.png")]);
+  await button("Remove photo 3").click();
+  expect(scans).toBe(0);
+  await button("Scan 2 photos").click();
+  await expect(page.getByText(/Could not read photo/)).toBeVisible();
+  await button("Retry scan").click();
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await expect(page.getByLabel(/Quantity for Pegasus/)).toHaveValue("3");
+  expect(scans).toBe(3);
+  await button("Photo 2").click();
+  await expect(page.getByRole("dialog").getByRole("img")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /Choose printing for Pegasus/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /84\/204/ }).click();
+  await expect(page.getByText("$1.05").first()).toBeVisible();
+  await page.getByLabel("TCG multiplier", { exact: true }).fill("1.5");
+  await button("Apply to all").click();
+  await expect(page.getByText("$1.59").first()).toBeVisible();
+  await page.getByLabel(/Finish for Pegasus/).selectOption("coldFoil");
+  await page.getByLabel(/Quantity for Pegasus/).fill("0");
+  await expect(button("Export CSV")).toBeDisabled();
+  await page.getByLabel(/Quantity for Pegasus/).fill("5");
+  await page.getByLabel(/TCG multiplier for Pegasus/).fill("2");
+  await button("Back to photos").click();
+  await button("Review cards").click();
+  const download = page.waitForEvent("download");
+  await button("Export CSV").click();
+  expect(await readFile(await (await download).path(), "utf8")).toContain('"Cold Foil","5","2","1.1","2.20","11.00","1, 2"');
+  await button("Add card").click();
+  await page.getByRole("searchbox").fill("Pegasus");
+  await page.getByRole("dialog").getByRole("button", { name: /84\/204/ }).click();
+  await expect(page.getByRole("article")).toHaveCount(2);
+  expect(scans).toBe(3);
+  expect(requests.some(path => path.includes("inventory"))).toBe(false);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("private deployments show the access requirement before uploading", async ({ page }) => {
+  await page.route("**/api/**", route => route.fulfill({ json: { publicScans: false } }));
+  await page.goto(route);
+  await expect(page.getByRole("link", { name: "Sign in as an operator" })).toHaveAttribute("href", "/login");
+  await expect(page.getByRole("button", { name: "Choose photos" })).toBeDisabled();
+});
