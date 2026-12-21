@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { binder } from "../../services/api";
 import { Brand, Icon } from "./Icons";
+import { rankArtwork } from "./artwork";
 import { preparePhoto } from "./images";
 import { PhotoPreview } from "./PhotoPreview";
 import { groupPhotos, type Photo, type Row } from "./review";
@@ -91,7 +92,9 @@ export default function BinderPage() {
         let stop = false;
         try {
           const { pockets } = await binder.scan(photo.image, controller.signal, session ?? undefined);
-          next[i] = { ...photo, pockets, error: undefined };
+          const ranked = await rankArtwork(photo.image, pockets, controller.signal);
+          if (controller.signal.aborted || session?.signal.aborted) return;
+          next[i] = { ...photo, pockets: ranked, error: undefined };
           setRows(null);
         } catch (error) {
           if (controller.signal.aborted || session?.signal.aborted) return;

@@ -5,18 +5,24 @@ const route = "/beta/binder-test";
 const card = {
   id: "pegasus", externalId: 775, name: "Pegasus", subtitle: "Gift for Hercules",
   cardNumber: "84/204 • EN • 4", setCode: "4", setName: "Ursula’s Return", rarity: "Common",
-  foilTypes: ["None", "Silver"], imageUrl: "",
+  foilTypes: ["None", "Silver"], imageUrl: "/pegasus.jpg",
   prices: [{ variant: "Normal", marketPrice: 0.35 }, { variant: "Foil", marketPrice: 1.1 }],
+};
+const promo = {
+  ...card, id: "promo", externalId: 2451, cardNumber: "1/C2 • EN • 9",
+  foilTypes: ["Tempest"], prices: [{ variant: "Holofoil", marketPrice: 79.16 }],
 };
 const pocket = {
   detection: { name: card.name, subtitle: card.subtitle, number: "", setCode: "", uncertain: true },
-  candidates: [card], confident: false,
+  candidates: [card, promo], confident: false,
 };
 
 test("phone uploads, partial retry, deduplication, correction and pricing stay in the beta", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   let scans = 0;
   const requests: string[] = [];
+  // The price and artwork previews must also work without the optional scanner data.
+  await page.route("**/beta/artwork-test/index.json", route => route.fulfill({ status: 404 }));
   await page.route("**/api/**", async intercept => {
     const req = intercept.request();
     const path = new URL(req.url()).pathname;
@@ -24,6 +30,9 @@ test("phone uploads, partial retry, deduplication, correction and pricing stay i
     if (path === "/api/auth/config") return intercept.fulfill({ json: {} });
     if (path === "/api/binder/access") return intercept.fulfill({ json: { publicScans: true } });
     if (path === "/api/cards") return intercept.fulfill({ json: { cards: [card] } });
+    if (path.startsWith("/api/card-images/")) return intercept.fulfill({
+      contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="140"/>',
+    });
     expect(path).toBe("/api/binder/scan");
     expect(req.headers()["content-type"]).toBe("image/jpeg");
     expect(req.postDataBuffer()?.subarray(0, 3).toString("hex")).toBe("ffd8ff");
@@ -46,10 +55,19 @@ test("phone uploads, partial retry, deduplication, correction and pricing stay i
   await expect(page.getByRole("article")).toHaveCount(1);
   await expect(page.getByLabel(/Quantity for Pegasus/)).toHaveValue("3");
   expect(scans).toBe(3);
+  const row = page.getByRole("article");
+  await expect(row.getByText("Compare 2 printings")).toBeVisible();
+  await expect(row.getByRole("img")).toHaveCount(2);
+  await expect(row.getByRole("img").first()).toHaveJSProperty("naturalWidth", 100);
+  await expect(row.locator(".market")).toContainText("$0.35 – $79.16");
+  await expect(row.locator(".row-total strong")).toHaveText("$1.05 – $237.48");
+  await expect(page.locator(".binder-total strong")).toHaveText("$1.05 – $237.48");
   await button("Photo 2").click();
   await expect(page.getByRole("dialog").getByRole("img")).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /Choose printing for Pegasus/ }).click();
+  await expect(page.getByRole("dialog").getByText("Holofoil $79.16")).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("Normal $0.35")).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: /84\/204/ }).click();
   await expect(page.getByText("$1.05").first()).toBeVisible();
   await page.getByLabel("TCG multiplier", { exact: true }).fill("1.5");

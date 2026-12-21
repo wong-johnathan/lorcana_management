@@ -125,6 +125,7 @@
 .review-tools { border-top: 1px solid var(--line); padding-block: 14px; font-size: 14px; font-weight: 600; }
 .ink-multiplier span { color: var(--muted); }
 .review-messages p { padding-inline: 24px; }
+.review-messages .estimate-note { color: #464095; background: var(--wash); }
 .binder-grid {
   display: grid;
   grid-template-columns: minmax(225px, 1fr) 116px 92px 86px 92px 108px 32px;
@@ -141,13 +142,19 @@
   width: 54px; height: 76px; border-radius: 5px; object-fit: cover; background: var(--wash);
   flex: none; color: #7469cc; font-size: 24px; display: grid; place-items: center;
 }
+.card-preview, .page-preview { position: relative; flex: none; }
+.card-preview:has(img + img) { padding-right: 16px; }
+.card-preview img:first-child { position: relative; z-index: 1; box-shadow: 1px 1px 4px #16173440; }
+.card-preview img + img { position: absolute; top: 0; right: 0; }
+.page-preview img { width: 54px; height: 76px; border-radius: 5px; object-fit: contain; background: #232337; }
 .binder-identity .ink-link { min-height: 26px; font-size: 13px; gap: 5px; }
 .binder-identity .ink-link svg { width: 14px; }
-.binder-identity .choose-card { color: #935911; }
+.binder-identity .choose-card { color: #5144d6; }
 .photo-links { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 12px; color: var(--muted); }
+.confirm-printing { color: #0b7059; font-weight: 600; }
 .photo-links button:hover { text-decoration: underline; }
 .binder-row small { display: none; }
-.row-total { overflow-wrap: anywhere; }
+.market, .row-total { overflow-wrap: anywhere; }
 .row-total strong { font-size: 16px; }
 .row-total span { display: block; font-size: 12px; color: var(--muted); }
 .remove-row:hover { color: #ba293a; background: #fff2f2; }
@@ -166,6 +173,10 @@
 .card-option { width: 100%; padding: 10px 4px; text-align: left; border-top: 1px solid var(--line); font-size: 14px; }
 .card-option:hover { background: var(--wash); }
 .card-option small { display: block; }
+.card-option .binder-card { height: 98px; width: 70px; }
+.picker-quotes { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; margin-top: 3px; }
+.picker-quotes b { color: #0b7059; }
+.card-option .suggestion { font-weight: 600; color: var(--accent); margin-top: 3px; }
 .card-option svg { color: var(--accent); margin-left: auto; }
 @media (max-width: 990px) {
   .binder-upload { grid-template-columns: 1.6fr 1fr; }
@@ -209,6 +220,8 @@
   .review-summary, .review-tools, .table-footer, .binder-row, .review-messages p { padding: 16px; }
   .review-summary h2 { font-size: 17px; flex-wrap: wrap; gap: 0 4px; }
   .review-summary p { font-size: 12px; }
+  .review-summary { flex-wrap: wrap; }
+  .binder-total { text-align: left; }
   .binder-total strong { font-size: 21px; }
   .binder-total small { font-size: 11px; }
   .ink-multiplier { flex-wrap: wrap; gap: 7px; font-size: 13px; }
