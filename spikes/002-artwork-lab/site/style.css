@@ -125,6 +125,18 @@ nav button {
   padding: 5px 0;
   font-size: 13px;
 }
+nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+}
+nav a:hover {
+  text-decoration: underline;
+}
 nav button {
   height: 100%;
   font-size: 14px;
@@ -566,6 +578,16 @@ dialog::backdrop {
   }
 }
 @media (max-width: 470px) {
+  nav {
+    gap: 6px;
+    justify-content: space-between;
+  }
+  nav a, nav button {
+    font-size: 13px;
+  }
+  nav a .tag {
+    display: none;
+  }
   h2 {
     font-size: 16px;
   }

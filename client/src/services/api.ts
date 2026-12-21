@@ -136,6 +136,15 @@ export const sellingPrices = {
   }, session),
 };
 
+export const binder = {
+  access: (signal: AbortSignal) =>
+    request<{ publicScans: boolean }>("/binder/access", { signal, cache: "no-store" }),
+  scan: (image: Blob, signal: AbortSignal, session?: AuthSession) =>
+    request<{ pockets: import("../types/binder").Pocket[] }>("/binder/scan", {
+      method: "POST", body: image, headers: { "Content-Type": "image/jpeg" }, signal, cache: "no-store",
+    }, session),
+};
+
 export const cards = {
   list: (params?: Record<string, string>, session?: AuthSession) => {
     const query = params ? "?" + new URLSearchParams(params).toString() : "";

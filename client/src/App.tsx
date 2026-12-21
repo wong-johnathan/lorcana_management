@@ -4,6 +4,7 @@ import Layout from "./components/Layout";
 import { Psa10Redirect } from "./components/EbayAuctions";
 import LoginPage from "./pages/LoginPage";
 import { lazy, Suspense } from "react";
+const BinderPage = lazy(() => import("./pages/binder/BinderPage"));
 const PrivateReportPage = lazy(() => import("./pages/PrivateReportPage"));
 const IntelligencePage = lazy(() => import("./pages/IntelligencePage"));
 const CollectorPage = lazy(() => import("./pages/CollectorPage"));
@@ -16,7 +17,7 @@ import MasterSetPage from "./pages/MasterSetPage";
 import PriceMoversPage from "./pages/PriceMoversPage";
 
 export default function App() {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, session } = useAuth();
 
   if (isLoading) {
     return (
@@ -28,6 +29,9 @@ export default function App() {
 
   return (
     <Routes>
+      <Route path="/beta/binder-test" element={
+        <Suspense fallback={null}><BinderPage key={session?.id} /></Suspense>
+      } />
       <Route path="/psa10" element={<Psa10Redirect />} />
       <Route element={<Layout />}>
         <Route path="/database" element={<DatabasePage />} />

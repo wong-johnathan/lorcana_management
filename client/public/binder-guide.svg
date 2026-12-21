@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="216" viewBox="0 0 380 216" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2=".95" y2="1">
+      <stop stop-color="#E2E4FF"/><stop offset="1" stop-color="#F3EDFF"/>
+    </linearGradient>
+    <linearGradient id="cover" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#49468B"/><stop offset="1" stop-color="#242248"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="1" y2=".35">
+      <stop stop-color="#fff" stop-opacity=".26"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shade" x="-40%" y="-40%" width="180%" height="190%">
+      <feDropShadow dx="1" dy="9" stdDeviation="7" flood-color="#352879" flood-opacity=".27"/>
+    </filter>
+    <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r=".9" fill="#8C83DB" opacity=".26"/>
+    </pattern>
+    <g id="card">
+      <rect width="34" height="46" rx="3" fill="#181630"/>
+      <rect x="2" y="2" width="30" height="42" rx="2" fill="currentColor"/>
+      <path d="M2 28 11 13l5 7 5-8 11 16" fill="#2E2862" opacity=".68"/>
+      <circle cx="22" cy="10" r="5" fill="#FFF4D9" opacity=".85"/>
+      <path d="M2 26q4-6 10-5t8-2q4-3 12-2v12H2" fill="#292352" opacity=".76"/>
+      <path d="M2 31h30v10q0 3-3 3H5q-3 0-3-3" fill="#FFF9E7"/>
+      <path d="M5 34h23m-23 3h16M5 40h12" stroke="#A59DA9" stroke-width="1.2"/>
+      <path d="M5 26h10" stroke="white" stroke-width="1.8"/>
+      <circle cx="6" cy="6" r="3" stroke="#FFDE95" fill="#373155"/>
+      <path d="M2 26V4q0-2 2-2h19L2 30" fill="url(#sheen)"/>
+    </g>
+    <g id="star"><path d="M0-10Q1-1 9 0 1 1 0 10-1 1-9 0-1-1 0-10" fill="currentColor"/></g>
+    <g id="ring">
+      <circle cx="131" cy="0" r="3.5" fill="#141233"/>
+      <path d="M116 1h15" stroke="#141233" stroke-width="6" stroke-linecap="round"/>
+      <path d="M116 0h15" stroke="#CACEF0" stroke-width="4" stroke-linecap="round"/>
+      <path d="M117-1h14" stroke="white"/>
+    </g>
+  </defs>
+  <rect width="380" height="216" fill="url(#bg)"/>
+  <rect width="380" height="216" fill="url(#dots)"/>
+  <circle cx="190" cy="108" r="150" fill="#D7D4FF" fill-opacity=".48"/>
+  <circle cx="190" cy="108" r="121" stroke="#fff" stroke-opacity=".8" stroke-width="1.2"/>
+  <g filter="url(#shade)">
+    <rect x="112" y="24" width="151" height="173" rx="9" fill="#191733"/>
+    <rect x="112" y="21" width="151" height="172" rx="9" fill="url(#cover)"/>
+    <rect x="123" y="26" width="135" height="162" rx="5" fill="#7773AB"/>
+    <rect x="138" y="29" width="117" height="156" rx="3" fill="#3C3966"/>
+    <path d="M177 29v156m39-156v156M138 81h117m-117 52h117" stroke="#ABA9D8" stroke-dasharray="2 2"/>
+    <use href="#ring" y="48"/><use href="#ring" y="108"/><use href="#ring" y="168"/>
+    <use href="#card" x="141" y="32" color="#EF9F70"/>
+    <use href="#card" x="180" y="32" color="#EF9F70"/>
+    <use href="#card" x="219" y="32" color="#54C5BD"/>
+    <use href="#card" x="141" y="84" color="#9980EA"/>
+    <use href="#card" x="180" y="84" color="#9980EA"/>
+    <use href="#card" x="219" y="84" color="#9980EA"/>
+    <use href="#card" x="141" y="136" color="#E87C98"/>
+    <use href="#card" x="180" y="136" color="#61B1F0"/>
+    <use href="#card" x="219" y="136" color="#61B1F0"/>
+  </g>
+  <path d="M99 35V18q0-8 8-8h17m127 0h17q8 0 8 8v17M99 181v17q0 8 8 8h17m127 0h17q8 0 8-8v-17" stroke="#7060DE" stroke-width="3" stroke-linecap="round"/>
+  <use href="#star" x="65" y="76" color="#7463DB"/>
+  <use href="#star" x="302" y="144" color="#7463DB"/>
+  <use href="#star" transform="translate(78 89) scale(.55)" color="#9E8BF8"/>
+  <use href="#star" transform="translate(319 129) scale(.6)" color="#FFAD51"/>
+</svg>

@@ -22,5 +22,6 @@ test("phone deep link and refresh stay on the standalone scanner without auth", 
     // Lightweight CI builds omit the independently generated 89 MiB catalog.
     await expect(page.getByRole("heading", { name: "Artwork scanner setup" })).toBeVisible();
   }
+  await expect(page.locator('a[href="/beta/binder-test"]')).toBeVisible();
   expect(api).toEqual([]);
 });

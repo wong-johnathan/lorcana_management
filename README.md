@@ -13,6 +13,17 @@ A personal card inventory system for **Disney Lorcana TCG** collectors. Track yo
 - **📱 Responsive** — Bottom tab navigation on mobile, sidebar on desktop.
 - **🔄 Auto-Synced Data** — Card data sourced from [LorcanaJSON](https://lorcanajson.org/), seeded on startup and refreshable when new sets drop.
 
+## Binder scanner beta
+
+Open `/beta/binder-test` directly or select **Binder** in [Ink Lab](spikes/002-artwork-lab/README.md) at `/beta/artwork-test`. The original scanner still runs locally. The binder page uses the app server and its seeded card catalog and works without building the standalone scanner assets.
+
+1. Select up to 12 JPG, PNG or WebP photos, each up to 20 MB. Use one upright page per photo and avoid overlapping views. Each visible pocket counts once. Hidden cards behind a visible card cannot be counted.
+2. **Scan photos** sends one resized JPEG at a time to DeepSeek Flash for recognition. Successful pages stay in the tab during a retry. Ink Lab does not store the photos or results. Check for sensitive details in screenshots before scanning. DeepSeek processes the submitted images under its own policies.
+3. Review quantities, choose uncertain printings, and check finishes. Duplicate copies of the same printing and finish share a row. Use the photo links to compare results, remove false matches or add missed cards. The multiplier starts at ×1 and can be set for all rows or individually. Each unit price is TCGplayer market USD times the multiplier, rounded to cents before multiplying by quantity. Unresolved or unpriced rows have blank prices and are excluded from the total.
+4. **Export CSV** before refreshing. This beta does not change inventory or saved selling rules.
+
+**Access and cost** — By default only signed-in [operators](docs/personal-ai.md) can scan. Configure the server's `DEEPSEEK_API_KEY` in environment mode or use a shared stored DeepSeek key. The scanner always uses the vision-capable `deepseek-flash` model. Disabling shared AI disables recognition. To let anyone with access to the deployment spend the shared scan budget, explicitly set `BINDER_PUBLIC_SCANS=true` and recreate the server container. Each photo or retry can incur a provider charge. A rolling limit of 60 starts per hour and three concurrent calls applies across all scans per server process. Each request accepts up to 3 MiB of JPEG data and up to 36 detected pockets.
+
 ## Tech Stack
 
 | Layer    | Tech                                                              |

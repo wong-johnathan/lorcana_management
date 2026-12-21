@@ -27,5 +27,6 @@ if (required.every((file) => existsSync(join(site, file)))) {
   writeFileSync(index, `<!doctype html><meta name="viewport" content="width=device-width">
 <title>Artwork scanner setup</title><h1>Artwork scanner setup</h1>
 <p>In spikes/002-artwork-lab, run vendor.py and build.py as described in the README.
-Then restart the client to load the scanner.</p>`);
+Then restart the client to load the scanner.</p>
+<a href="/beta/binder-test">Open the binder beta</a>`);
 }
