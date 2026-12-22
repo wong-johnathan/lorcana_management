@@ -48,7 +48,7 @@ for (const mixed of [false, true]) {
     }));
 
     await expect(page.getByRole("button", { name: "Choose photos" })).toBeEnabled();
-    await page.locator("input[type=file]").setInputFiles({
+    await page.getByLabel("Choose binder photos", { exact: true }).setInputFiles({
       name: "binder.png", mimeType: "image/png", buffer: Buffer.from(photo, "base64"),
     });
     await page.getByRole("button", { name: "Scan 1 photo" }).click();

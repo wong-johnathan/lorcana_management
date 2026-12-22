@@ -49,7 +49,7 @@ test("phone uploads, partial retry, deduplication, correction and pricing stay i
   await page.goto(route);
   const png = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
   const file = (name: string) => ({ name, mimeType: "image/png", buffer: Buffer.from(png, "base64") });
-  const input = page.locator("input[type=file]");
+  const input = page.getByLabel("Choose binder photos", { exact: true });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await expect(button("Choose photos")).toBeEnabled();
   await input.setInputFiles([file("one.png"), file("two.png"), file("extra.png")]);
@@ -121,11 +121,51 @@ test("phone uploads, partial retry, deduplication, correction and pricing stay i
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test("phone captures and gallery uploads share the limit and wait for an explicit scan", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  let scans = 0;
+  const match = { ...pocket, confident: true, candidates: [{ ...card, imageUrl: "" }] };
+  await page.route("**/api/auth/config", route => route.fulfill({ json: {} }));
+  await page.route("**/api/binder/access", route => route.fulfill({ json: { publicScans: true } }));
+  await page.route("**/api/binder/scan", route => {
+    scans++;
+    return route.fulfill({ json: { pockets: [match] } });
+  });
+  await page.goto(route);
+  const jpeg = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg").split(",")[1]);
+  const file = (name: string) => ({ name, mimeType: "image/jpeg", buffer: Buffer.from(jpeg, "base64") });
+  const camera = page.getByRole("button", { name: "Take photo", exact: true });
+  const photos = page.getByRole("button", { name: /^Remove photo \d+$/ });
+  for (const count of [1, 2]) {
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), camera.tap()]);
+    expect(chooser.isMultiple()).toBe(false);
+    expect(await chooser.element().getAttribute("capture")).toBe("environment");
+    expect(await chooser.element().getAttribute("accept")).toBe("image/*");
+    await chooser.setFiles(file("image.jpg"));
+    await expect(photos).toHaveCount(count);
+  }
+  const gallery = page.getByLabel("Choose binder photos", { exact: true });
+  await expect(gallery).toHaveJSProperty("multiple", true);
+  expect(await gallery.getAttribute("capture")).toBeNull();
+  await gallery.setInputFiles(Array.from({ length: 11 }, (_, i) => file(`gallery-${i}.jpg`)));
+  await expect(photos).toHaveCount(12);
+  await expect(camera).toBeDisabled();
+  await page.getByRole("button", { name: "Remove photo 2", exact: true }).tap();
+  await expect(camera).toBeEnabled();
+  expect(scans).toBe(0);
+  await page.getByRole("button", { name: "Scan 11 photos" }).tap();
+  await expect(page.getByLabel(/Quantity for Pegasus/)).toHaveValue("11");
+  expect(scans).toBe(11);
+});
+
 test("private deployments show the access requirement before uploading", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
   await page.route("**/api/**", route => route.fulfill({ json: { publicScans: false } }));
   await page.goto(route);
   await expect(page.getByRole("link", { name: "Sign in as an operator" })).toHaveAttribute("href", "/login");
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Take photo" })).toBeDisabled();
+  await expect(page.locator('input[capture="environment"]')).toBeDisabled();
 });
 
 test("corrected names show the source reading while conflicting stats keep a provisional price", async ({ page }) => {
@@ -146,7 +186,7 @@ test("corrected names show the source reading while conflicting stats keep a pro
   await page.goto(route);
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeEnabled();
   const png = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
-  await page.locator("input[type=file]").setInputFiles({
+  await page.getByLabel("Choose binder photos", { exact: true }).setInputFiles({
     name: "binder.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
   });
   await page.getByRole("button", { name: "Scan 1 photo" }).click();

@@ -73,9 +73,22 @@
   transition: background .16s, border-color .16s;
 }
 .photo-drop.is-dragging, .photo-drop:not(.has-photos):hover { background: var(--wash); border-color: var(--accent); }
-.drop-target { width: 100%; min-height: 274px; display: grid; justify-items: center; align-content: center; }
+.drop-target { position: relative; width: 100%; min-height: 274px; display: grid; justify-items: center; align-content: center; }
 .drop-target .on-phone { display: none; }
-.drop-target:disabled { opacity: .65; }
+.photo-sources { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px; }
+.photo-sources .camera-action { display: none; }
+.drop-target .choose-photos:disabled { opacity: .55; }
+/* Keep the entire empty drop zone clickable when there's just one action. */
+.drop-target .choose-photos::after { content: ""; position: absolute; inset: 0; }
+@media (max-width: 760px), (any-pointer: coarse) {
+  .drop-target .choose-photos::after { content: none; }
+  .photo-sources .camera-action { display: inline-flex; }
+  .upload-panel > .ink-bar { flex-wrap: wrap; gap: 4px; }
+  .ink-bar .photo-sources { gap: 18px; }
+  .photo-sources .ink-link { min-height: 44px; }
+  .drop-target .photo-sources { padding: 0 12px; gap: 8px; }
+  .photo-sources .ink-button { flex: 1 0 auto; min-height: 44px; padding: 10px; font-size: 13px; }
+}
 .drop-target strong { font-size: 19px; letter-spacing: -.4px; }
 .drop-target small { margin: 4px 0 20px; font-size: 13px; }
 .drop-target .ink-button { border-color: #cbc7f1; box-shadow: 0 2px 3px #2b236509; }
@@ -251,7 +264,7 @@
   .ink-panel { border-radius: 14px; }
   .upload-panel, .photo-guide > div { padding: 16px; }
   .photo-drop { margin-top: 10px; }
-  .drop-target { min-height: 222px; }
+  .drop-target { min-height: 222px; padding-block: 18px; }
   .drop-target .on-phone { display: inline; }
   .drop-target .on-desktop { display: none; }
   .drop-target strong { font-size: 17px; }

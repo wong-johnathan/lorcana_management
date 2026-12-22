@@ -1,7 +1,8 @@
 // Decode one file at a time, apply its orientation, and send only raster pixels.
 // This also strips EXIF location and camera metadata from phone photos.
 export async function preparePhoto(file: File) {
-  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 20 * 1024 * 1024) {
+  // Some mobile browsers return HEIC captures and can decode them locally.
+  if (!["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"].includes(file.type) || file.size > 20 * 1024 * 1024) {
     throw new Error("Choose JPG, PNG or WebP photos up to 20 MB each.");
   }
   const url = URL.createObjectURL(file);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { binder } from "../../services/api";
@@ -22,6 +22,7 @@ export default function BinderPage() {
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
   const task = useRef<AbortController | null>(null);
   const reviewing = params.get("step") === "review" && rows !== null;
   const scanned = photos.filter(photo => photo.pockets);
@@ -47,14 +48,22 @@ export default function BinderPage() {
     return () => { document.title = previous; };
   }, [reviewing]);
 
-  async function addFiles(files: File[]) {
+  function onPhotosSelected(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    void addFiles(files, input === cameraInput.current);
+  }
+
+  async function addFiles(files: File[], fromCamera = false) {
     if (busy || !canScan || !files.length) return;
     const next = [...photos];
     const messages = new Set<string>();
     setNotice("");
     setBusy("Preparing photos…");
     for (const file of files) {
-      const id = JSON.stringify([file.name, file.size, file.lastModified]);
+      // Phone cameras can reuse the same file metadata for successive shots.
+      const id = fromCamera ? crypto.randomUUID() : JSON.stringify([file.name, file.size, file.lastModified]);
       if (next.some(p => p.id === id)) {
         messages.add("Skipped an already selected photo.");
         continue;
@@ -122,6 +131,17 @@ export default function BinderPage() {
   const complete = scanned.length === photos.length && photos.length > 0;
   const pending = photos.length - scanned.length;
   const hasErrors = photos.some(p => p.error);
+  const addDisabled = !!busy || !canScan || photos.length >= maxPhotos;
+  const photoSources = <div className="photo-sources">
+    <button className={photos.length ? "camera-action ink-link" : "camera-action ink-button primary"}
+      disabled={addDisabled} onClick={() => cameraInput.current?.click()}>
+      <Icon name="camera" />Take photo
+    </button>
+    <button className={photos.length ? "ink-link" : "ink-button choose-photos"}
+      disabled={addDisabled} onClick={() => fileInput.current?.click()}>
+      <Icon name={photos.length ? "add" : "upload"} />{photos.length ? "Add photos" : "Choose photos"}
+    </button>
+  </div>;
 
   return <div className="binder">
     <header><div className="ink-wrap ink-bar">
@@ -133,7 +153,7 @@ export default function BinderPage() {
         <div>
           <h1>{reviewing ? "Review cards" : "Binder scanner"} <span className="ink-beta">Beta</span></h1>
           <p>{reviewing ? "Check each printing, quantity and TCG multiplier." :
-            "Upload binder pages to identify cards and count matching copies."}</p>
+            "Add binder pages to identify cards and count matching copies."}</p>
         </div>
         <ol className="ink-steps" aria-label="Binder scan steps">
           <li aria-current={!reviewing ? "step" : undefined}>
@@ -150,23 +170,23 @@ export default function BinderPage() {
           <section className="ink-panel upload-panel" aria-label="Upload binder photos">
             <div className="ink-bar">
               <h2>Binder photos <span className="ink-count">{photos.length} / {maxPhotos}</span></h2>
-              {photos.length > 0 && <button className="ink-link" disabled={!!busy || photos.length >= maxPhotos} onClick={() => fileInput.current?.click()}>
-                <Icon name="add" />Add photos</button>}
+              {photos.length > 0 && photoSources}
             </div>
             <input ref={fileInput} type="file" hidden multiple aria-label="Choose binder photos"
-              accept="image/jpeg,image/png,image/webp" disabled={!!busy || !canScan}
-              onChange={event => { void addFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
+              accept="image/jpeg,image/png,image/webp" disabled={addDisabled} onChange={onPhotosSelected} />
+            <input ref={cameraInput} type="file" hidden aria-label="Take a binder photo"
+              accept="image/*" capture="environment" disabled={addDisabled} onChange={onPhotosSelected} />
             <div className={`photo-drop ${dragging ? "is-dragging" : ""} ${photos.length ? "has-photos" : ""}`}
               onDragOver={event => { event.preventDefault(); if (!busy) setDragging(true); }}
               onDragLeave={event => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDragging(false); }}
               onDrop={event => { event.preventDefault(); setDragging(false); void addFiles(Array.from(event.dataTransfer.files)); }}>
               {!photos.length ?
-                <button className="drop-target" aria-label="Choose photos" disabled={!!busy || !canScan} onClick={() => fileInput.current?.click()}>
+                <div className="drop-target">
                   <span className="upload-icon"><Icon name="photo" /><Icon name="add" /></span>
                   <strong><span className="on-desktop">Drop your photos here</span><span className="on-phone">Add binder pages</span></strong>
                   <small>JPG, PNG or WebP · Up to 20 MB each</small>
-                  <span className="ink-button"><Icon name="upload" />Choose photos</span>
-                </button> :
+                  {photoSources}
+                </div> :
                 photos.map((photo, i) => <div className="photo-tile" key={photo.id}>
                   <PhotoPreview image={photo.image} index={i} />
                   <button title="Remove" aria-label={`Remove photo ${i + 1}`} disabled={!!busy} onClick={() => remove(i)}>
