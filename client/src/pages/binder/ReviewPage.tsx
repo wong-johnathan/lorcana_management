@@ -5,7 +5,7 @@ import { cardArtUrl, fallbackCardImage } from "../../utils/cardImages";
 import { SELLING_FINISHES, type SellingFinish } from "../../utils/sellingPrices";
 import { Icon } from "./Icons";
 import { PhotoPreview } from "./PhotoPreview";
-import { cardName, dollars, exportCsv, priceRange, priceRow, quotes, scanLabel, selectCard, titleKey, validMultiplier, type Photo, type Row } from "./review";
+import { cardName, dollars, exportCsv, priceRange, priceRow, printingChoices, quotes, scanLabel, selectCard, titleKey, validMultiplier, type Photo, type Row } from "./review";
 
 function Dialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -28,9 +28,13 @@ function CardImage({ card }: { card?: BinderCard }) {
     alt={cardName(card)} onError={event => fallbackCardImage(event, card)} /> : <span className="binder-card">?</span>;
 }
 
-function PrintingChoices({ row, select }: { row: Row; select: (card: BinderCard) => void }) {
-  return <div className="printing-choices" role="group" aria-label={`Select a printing for ${row.title}`}>
-    {row.previews.map(card => {
+function PrintingChoices({ title, choices, select }: { title: string; choices: BinderCard[]; select: (card: BinderCard) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const visible = expanded ? choices : choices.slice(0, 3);
+  const key = titleKey(title);
+  return <div className="printing-choices" role="group" aria-label={`Select a printing for ${title}`}>
+    {visible.map(card => {
+      const label = titleKey(card.name) === key ? card.subtitle : cardName(card);
       const prices = quotes(card).flatMap(q => q.marketUsd == null ? [] : [q.marketUsd]);
       const price = prices.length
         ? priceRange(Math.min(...prices).toFixed(2), Math.max(...prices).toFixed(2))
@@ -39,11 +43,16 @@ function PrintingChoices({ row, select }: { row: Row; select: (card: BinderCard)
         aria-label={`Select ${cardName(card)}, ${card.cardNumber}, ${card.setName}, ${card.rarity}, ${price}`}
         onClick={() => select(card)}>
         <CardImage card={card} />
+        {titleKey(cardName(card)) !== key && <span className="printing-subtitle">{label}</span>}
         <b>{card.cardNumber.split(" • ")[0]}<span className="printing-rarity"> · {card.rarity}</span></b>
         <span>{card.setName}</span>
         <span className="printing-price">{price}</span>
       </button>;
     })}
+    {choices.length > 3 && <button className="ink-link more-printings" aria-expanded={expanded}
+      onClick={() => setExpanded(!expanded)}>
+      {expanded ? "Show fewer" : `Show ${choices.length - 3} more`}
+    </button>}
   </div>;
 }
 
@@ -208,7 +217,8 @@ export default function Review({ rows, photos, onChange, onBack, onReset }: Prop
       <div className="review-messages" role="status">
         {!!unscanned && <p>{unscanned} unscanned {unscanned === 1 ? "photo" : "photos"} excluded. <button className="ink-link" onClick={onBack}>Return to photos</button></p>}
         {!!empty.length && <p>No cards detected in {empty.length === 1 ? "photo" : "photos"} {empty.join(", ")}.</p>}
-        {estimated && <p className="estimate-note">Tap a thumbnail to select a printing, or confirm a suggested match.</p>}
+        {rows.some(row => !row.card && row.candidates.length > 0) &&
+          <p className="estimate-note">Tap a thumbnail to select a printing, or confirm a suggested match.</p>}
         {!!unpriced && <p>{unpriced} {unpriced === 1 ? "row is" : "rows are"} excluded from the total. Check printings, prices and inputs.</p>}
         {invalid && <p className="ink-error">Enter a whole quantity from 1 to 9,999 and a multiplier from 0 to 1,000.</p>}
         {message && <p>{message}</p>}
@@ -219,7 +229,8 @@ export default function Review({ rows, photos, onChange, onBack, onReset }: Prop
         </div>}
       {rows.map((row, index) => {
         const { variants, validQuantity, market, unit, min, max, alternatives, finishes, estimate } = prices[index];
-        const multiple = alternatives.length > 1;
+        const choices = printingChoices(row);
+        const hasChoices = choices.length > 0;
         const photo = row.pages[0];
         const label = scanLabel(row);
         const suggestion = alternatives.length === 1 ? alternatives[0] : undefined;
@@ -231,7 +242,7 @@ export default function Review({ rows, photos, onChange, onBack, onReset }: Prop
           : "Choose printing");
         return <article key={row.id} className="binder-grid binder-row" aria-label={row.title}>
           <div className="binder-identity">
-            {!multiple && (preview && cardArtUrl(preview) ?
+            {!hasChoices && (preview && cardArtUrl(preview) ?
               <button className="card-preview" aria-label={`View printings of ${row.title}`} onClick={() => setPicker({ row })}>
                 <CardImage card={preview} />
               </button> : photo !== undefined ?
@@ -240,7 +251,7 @@ export default function Review({ rows, photos, onChange, onBack, onReset }: Prop
                 </button> : <CardImage card={preview} />)}
             <div>
               <strong>{row.title}</strong>
-              {!multiple && <button className="ink-link"
+              {!hasChoices && <button className="ink-link"
                 aria-label={`Choose printing for ${row.title}`} onClick={() => setPicker({ row })}>
                 {printing} <Icon name="edit" />
               </button>}
@@ -253,12 +264,12 @@ export default function Review({ rows, photos, onChange, onBack, onReset }: Prop
                   aria-haspopup="dialog" onClick={() => setDetails(row)}>
                   <Icon name="scan" />{label}
                 </button>}
-                {multiple && <button className="ink-link" aria-label={`Choose printing for ${row.title}`}
+                {hasChoices && <button className="ink-link" aria-label={`Choose printing for ${row.title}`}
                   onClick={() => setPicker({ row })}><Icon name="search" />Search</button>}
               </div>
             </div>
           </div>
-          {multiple && <PrintingChoices row={row} select={card => choose(card, row)} />}
+          {hasChoices && <PrintingChoices title={row.title} choices={choices} select={card => choose(card, row)} />}
           <div className="finish"><small>Finish</small>
             {variants.length > 1 ?
               <select value={row.finish} aria-label={`Finish for ${row.title}`}

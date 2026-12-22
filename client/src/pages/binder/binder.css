@@ -188,15 +188,20 @@
 .printing-choice:active { background: #e6e2ff; }
 .printing-choice .binder-card { width: min(72px, 100%); height: auto; aspect-ratio: 5 / 7; margin-bottom: 3px; }
 .printing-choice b { color: var(--accent); }
+.printing-subtitle { font-weight: 600; color: var(--ink); hyphens: auto; }
+.more-printings { grid-column: 1 / -1; min-height: 40px; }
 .printing-price { color: #0b7059; font-weight: 600; margin-top: auto; }
 @container (max-width: 106px) {
   .printing-choice .printing-rarity { display: none; }
 }
+@container (max-width: 78px) {
+  .printing-subtitle { font-size: 11px; letter-spacing: -.2px; margin-inline: -3px; }
+}
 @media (min-width: 991px) {
   .printing-choices { grid-row: 2; }
   /* Short lists fit under the card title. Longer lists use the full row. */
-  .printing-choices:not(:has(> :nth-child(4))) { grid-column: 1; }
-  .printing-choices:not(:has(> :nth-child(4))) ~ * { grid-row: 1 / 3; }
+  .printing-choices:not(:has(> .printing-choice:nth-child(4))) { grid-column: 1; }
+  .printing-choices:not(:has(> .printing-choice:nth-child(4))) ~ * { grid-row: 1 / 3; }
 }
 .page-preview img { width: 54px; height: 76px; border-radius: 5px; object-fit: contain; background: #232337; }
 .binder-identity .ink-link { min-height: 26px; font-size: 13px; gap: 5px; }

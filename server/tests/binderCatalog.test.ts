@@ -80,6 +80,21 @@ it("limits suggestions, preferring canonical cards to supplemental promos when h
   expect(result.confident).toBe(false);
 });
 
+it("includes recent same-name variants without overriding evidence or confirming by recency", () => {
+  const older = Array.from({ length: 8 }, (_, i) =>
+    printing(i + 1, "Mother Gothel", "Version " + i, String(i + 1), "90/204"));
+  const regular = printing(3064, "Mother Gothel", "Evil as Ever", "13", "93/207");
+  const epic = printing(3185, "Mother Gothel", "Evil as Ever", "13", "214/207");
+  const [bare, set, title] = matchBinder([
+    pocket("Mother Gothel"), pocket("Mother Gothel", "", "1"), pocket("Mother Gothel", "Evil as Ever"),
+  ], [...older, epic, regular]);
+  expect(bare.candidates).toHaveLength(10);
+  expect(bare.candidates.slice(0, 2)).toEqual([regular, epic]);
+  expect(set.candidates[0]).toEqual(older[0]);
+  expect(title.candidates).toEqual([regular, epic]);
+  expect([bare, set, title].every(result => !result.confident)).toBe(true);
+});
+
 const bo = { ...printing(2728, "Bo Peep", "Caring Shepherd", "12", "13/204 • EN • 12"),
   inkCost: 3, strength: 2, willpower: 3, abilities: "SOMEBODY DO SOMETHING! Your characters named Woody gain Bodyguard." };
 const bullseye = { ...printing(2732, "Bullseye", "Loyal Horse", "12", "17/204 • EN • 12"),

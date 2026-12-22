@@ -29,6 +29,13 @@ export function quotes(card: BinderCard, multiplier = 1) {
 
 export const titleKey = (title: string) => title.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
+// A partial reading can offer choices even when it is too weak to estimate
+// a price. A single title or artwork suggestion has its own Confirm button.
+export function printingChoices(row: Row) {
+  if (row.card || row.previews.length === 1) return [];
+  return row.previews.length ? row.previews : row.candidates;
+}
+
 export function scanLabel(row: Row) {
   if (!row.scans.length) return "";
   if (row.manual) return "Original scan";

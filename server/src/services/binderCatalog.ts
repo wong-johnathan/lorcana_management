@@ -59,6 +59,7 @@ export function matchBinder<T extends CatalogEntry>(detections: BinderDetection[
       return { detection, candidates: [], confident: false, match: { reason: "unmatched", matched: [], conflicts: [] } };
     }
 
+    const nameChoices = matches === named && named.length > 1;
     const set = key(detection.setCode).replace(/^0+(?=\d)/, "");
     const number = collector(detection.number);
     const ability = key(detection.ability ?? "");
@@ -99,6 +100,9 @@ export function matchBinder<T extends CatalogEntry>(detections: BinderDetection[
         conflict: footerConflict || statConflict };
     }).sort((a, b) => b.footer - a.footer || Number(a.conflict) - Number(b.conflict) || b.details - a.details
       || Number(a.card.externalId <= 0) - Number(b.card.externalId <= 0)
+      // When only the character name matches, don't crowd out recent sets
+      // with older versions. Recency breaks display ties, never confirms a card.
+      || (nameChoices ? (Number(b.card.setCode) || 0) - (Number(a.card.setCode) || 0) : 0)
       || a.card.externalId - b.card.externalId);
 
     const [best, next] = ranked;
@@ -118,7 +122,7 @@ export function matchBinder<T extends CatalogEntry>(detections: BinderDetection[
         && (other.conflict || other.details < best.details))) reason = "details";
 
     return {
-      detection, candidates: ranked.slice(0, 8).map(row => row.card),
+      detection, candidates: ranked.slice(0, nameChoices ? 12 : 8).map(row => row.card),
       confident: reason !== "conflict" && reason !== "ambiguous",
       match: { reason, matched: best.matched, conflicts: best.conflicts },
     };
