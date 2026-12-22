@@ -2,6 +2,7 @@ import type { BinderCard, Pocket } from "../../types/binder";
 import { SELLING_FINISHES, sellingPriceRows, type SellingFinish } from "../../utils/sellingPrices";
 
 export type Photo = { id: string; image: Blob; pockets?: Pocket[]; error?: string };
+type Scan = { page: number; detection: Pocket["detection"]; match: NonNullable<Pocket["match"]> };
 export type Row = {
   id: string;
   title: string;
@@ -9,6 +10,8 @@ export type Row = {
   candidates: BinderCard[];
   card?: BinderCard;
   previews: BinderCard[];
+  scans: Scan[];
+  manual?: boolean;
   finish: SellingFinish;
   quantity: string;
   multiplier: string;
@@ -26,16 +29,34 @@ export function quotes(card: BinderCard, multiplier = 1) {
 
 export const titleKey = (title: string) => title.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
+export function scanLabel(row: Row) {
+  if (!row.scans.length) return "";
+  if (row.manual) return "Original scan";
+  const reasons = new Set(row.scans.map(scan => scan.match.reason));
+  if (reasons.has("conflict")) return "Conflicting details";
+  if (!row.card) {
+    if (reasons.has("unmatched")) return "No clear match";
+    return row.previews.length ? "Printing uncertain" : "Card uncertain";
+  }
+  if (reasons.size > 1) return "How these matched";
+  switch (row.scans[0].match.reason) {
+    case "name": return "Matched by name";
+    case "title": return "Matched by title";
+    case "number": return "Matched by number";
+    default: return "Matched by details";
+  }
+}
+
 export function groupPhotos(photos: Photo[]): Row[] {
   const groups = new Map<string, Row>();
   const suggestions = new Map<string, Set<string>>();
-  const pockets = photos.flatMap((photo, page) => (photo.pockets ?? []).map(({ detection, confident, candidates, visualIds }) => {
+  const pockets = photos.flatMap((photo, page) => (photo.pockets ?? []).map(({ detection, confident, candidates, visualIds, match }) => {
     const card = confident ? candidates[0] : undefined;
     const title = cardName(card ?? detection) || "Unidentified card";
     const key = titleKey(title);
     // Don't combine e.g. two unreadable Mickey Mouse subtitles on the name alone.
     const fullTitle = detection.name && (detection.subtitle || candidates.some(c => titleKey(cardName(c)) === key));
-    return { page, card, title, candidates, visualIds, key: fullTitle ? key : "" };
+    return { page, card, title, candidates, visualIds, detection, match, key: fullTitle ? key : "" };
   }));
 
   // An unreadable footer can give the same card a different candidate order
@@ -58,7 +79,7 @@ export function groupPhotos(photos: Photo[]): Row[] {
     const id = card ? "card-" + card.id : key ? "check-" + key : "unknown-" + index;
     let row = groups.get(id);
     if (!row) {
-      row = { id, title, card, candidates: [], previews: [], pages: [], quantity: "0", multiplier: "1",
+      row = { id, title, card, candidates: [], previews: [], pages: [], scans: [], quantity: "0", multiplier: "1",
         finish: card ? quotes(card)[0]?.finish ?? "normal" : "normal" };
       groups.set(id, row);
     }
@@ -70,6 +91,7 @@ export function groupPhotos(photos: Photo[]): Row[] {
       for (const hint of hints) suggestions.get(id)!.add(hint);
     }
     if (!row.pages.includes(page)) row.pages.push(page);
+    if (pocket.match) row.scans.push({ page, detection: pocket.detection, match: pocket.match });
     for (const candidate of candidates) {
       if (!row.candidates.some(other => other.id === candidate.id)) row.candidates.push(candidate);
     }
@@ -77,9 +99,12 @@ export function groupPhotos(photos: Photo[]): Row[] {
   }
   for (const row of groups.values()) {
     if (row.card) continue;
-    // A partial name or spelling suggestion is useful in the picker, but not a quote.
+    // Only preview a corrected title when the server reports an exact name
+    // and a conflict with a visible field. It still needs confirmation.
     const key = titleKey(row.title);
-    const matches = row.candidates.filter(c => titleKey(cardName(c)) === key);
+    const nameConflict = row.candidates.length === 1 && row.scans.length > 0 &&
+      row.scans.every(({ match }) => match.reason === "conflict" && match.matched.includes("Name"));
+    const matches = row.candidates.filter(c => nameConflict || titleKey(cardName(c)) === key);
     const hints = suggestions.get(row.id);
     const likely = matches.filter(c => hints?.has(c.id));
     row.previews = likely.length ? likely : matches;
@@ -127,11 +152,13 @@ export function selectCard(rows: Row[], card: BinderCard, row?: Row, finish = qu
   const other = rows.find(r => r !== row && r.card?.id === card.id && r.finish === finish);
   if (other) {
     const pages = [...new Set([...other.pages, ...(row?.pages ?? [])])].sort((a, b) => a - b);
+    const scans = [...other.scans, ...(row?.scans ?? [])].sort((a, b) => a.page - b.page);
     return rows.filter(r => r !== row).map(r => r === other
-      ? { ...r, pages, quantity: String(Number(r.quantity) + Number(row?.quantity ?? 1)) } : r);
+      ? { ...r, pages, scans, manual: true, quantity: String(Number(r.quantity) + Number(row?.quantity ?? 1)) } : r);
   }
   const next = {
-    ...(row ?? { id: crypto.randomUUID(), pages: [], candidates: [], quantity: "1", multiplier: "1" }),
+    ...(row ?? { id: crypto.randomUUID(), pages: [], candidates: [], scans: [], quantity: "1", multiplier: "1" }),
+    manual: row?.manual || row?.card?.id !== card.id,
     card, finish, title: cardName(card), previews: [],
   };
   return row ? rows.map(r => r === row ? next : r) : [...rows, next];

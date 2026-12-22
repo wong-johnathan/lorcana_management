@@ -44,6 +44,39 @@ describe("DeepSeek binder vision", () => {
     expect(await detectBinder(image, key)).toEqual([]);
   });
 
+  it("requests and keeps visible stats and ability text independently of readable footers", async () => {
+    const stats = { inkCost: 7, strength: 4, willpower: 6, ability: "YOU CAN BE WAY MORE" };
+    const fetch = mockCompletion(JSON.stringify({ cards: [
+      { ...card, ...stats, ability: "  YOU CAN BE WAY MORE  " },
+      { ...unknown, number: "24A/P2", inkCost: 0, strength: 0, ability: "When you play this character" },
+      card,
+    ] }));
+    expect(await detectBinder(image, key)).toEqual([
+      { ...card, ...stats },
+      { ...unknown, inkCost: 0, strength: 0, ability: "When you play this character" },
+      card,
+    ]);
+    const body = JSON.parse(String(fetch.mock.calls[0][1]?.body));
+    for (const stat of Object.keys(stats)) expect(body.messages[0].content).toContain(stat);
+  });
+
+  it("ignores invalid or unreadable optional fields without losing pockets or valid stats", async () => {
+    mockCompletion(JSON.stringify({ cards: [
+      { ...card, inkCost: null, strength: null, willpower: null, ability: null },
+      { ...card, inkCost: -1, strength: 3.5, willpower: 99, ability: "x".repeat(81) },
+      { ...card, inkCost: true, strength: "?", willpower: {}, ability: "bad\ntext" },
+      { ...card, strength: 4, ability: "  " },
+    ] }));
+    expect(await detectBinder(image, key)).toEqual([card, card, card, { ...card, strength: 4 }]);
+  });
+
+  it("preserves all 36 occupied pockets with optional readings", async () => {
+    const cards = Array(36).fill({ ...card, inkCost: 7, strength: 4, willpower: 6, ability: "YOU CAN BE WAY MORE" });
+    const fetch = mockCompletion(JSON.stringify({ cards }));
+    expect(await detectBinder(image, key)).toEqual(cards);
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).max_tokens).toBeGreaterThanOrEqual(3600);
+  });
+
   it.each([
     [JSON.stringify({ cards: [card] }), "length"],
     [null, "stop"],
@@ -63,6 +96,7 @@ describe("DeepSeek binder vision", () => {
     { cards: [{ ...card, subtitle: "x".repeat(101) }] },
     { cards: [{ ...card, name: "untrusted\ntext" }] },
     { cards: [{ ...card, name: key }] },
+    { cards: [{ ...card, ability: key }] },
   ])("fails the whole page on malformed or unsafe detections (#%#)", async result => {
     mockCompletion(JSON.stringify(result));
     await expect(detectBinder(image, key)).rejects.toThrow("DeepSeek binder scan returned an invalid card list");
@@ -77,7 +111,9 @@ describe("DeepSeek binder vision", () => {
     expect(first).toEqual(card);
     expect(uncertain).toHaveLength(5);
     expect(uncertain.every(p => p.uncertain)).toBe(true);
-    expect(uncertain[1]).toEqual({ ...card, number: "", setCode: "", uncertain: true });
+    expect(uncertain[0]).toEqual({ ...card, setCode: "", uncertain: true });
+    expect(uncertain[1]).toEqual({ ...card, number: "", uncertain: true });
+    expect(uncertain[2]).toEqual({ ...card, number: "24", uncertain: true });
   });
 
   it("reports provider status without echoing the API key, photo or provider body", async () => {
