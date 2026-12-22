@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
+test.use({ hasTouch: true });
+
 const route = "/beta/binder-test";
 const card = {
   id: "pegasus", externalId: 775, name: "Pegasus", subtitle: "Gift for Hercules",
@@ -9,12 +11,16 @@ const card = {
   prices: [{ variant: "Normal", marketPrice: 0.35 }, { variant: "Foil", marketPrice: 1.1 }],
 };
 const promo = {
-  ...card, id: "promo", externalId: 2451, cardNumber: "1/C2 • EN • 9",
+  ...card, id: "promo", externalId: 2451, cardNumber: "1/C2 • EN • 9", setCode: "9", setName: "Fabled",
   foilTypes: ["Tempest"], prices: [{ variant: "Holofoil", marketPrice: 79.16 }],
+};
+const reprint = {
+  ...card, id: "reprint", externalId: 2020, cardNumber: "84/204 • EN • 9", setCode: "9", setName: "Fabled",
+  prices: [{ variant: "Normal", marketPrice: 0.60 }],
 };
 const pocket = {
   detection: { name: card.name, subtitle: card.subtitle, number: "", setCode: "", uncertain: true },
-  candidates: [card, promo], confident: false,
+  candidates: [card, reprint, promo], confident: false,
 };
 
 test("phone uploads, partial retry, deduplication, correction and pricing stay in the beta", async ({ page }) => {
@@ -56,23 +62,46 @@ test("phone uploads, partial retry, deduplication, correction and pricing stay i
   await expect(page.getByLabel(/Quantity for Pegasus/)).toHaveValue("3");
   expect(scans).toBe(3);
   const row = page.getByRole("article");
-  await expect(row.getByText("Compare 2 printings")).toBeVisible();
-  await expect(row.getByRole("img")).toHaveCount(2);
-  await expect(row.getByRole("img").first()).toHaveJSProperty("naturalWidth", 100);
+  const options = row.getByRole("group", { name: /Select a printing for Pegasus/ });
+  await expect(options.getByRole("button")).toHaveCount(3);
+  for (const printing of [card, reprint, promo]) {
+    const option = options.getByRole("button", { name: printing.cardNumber });
+    await expect(option).toContainText(printing.cardNumber.split(" • ")[0]);
+    await expect(option).toContainText(printing.setName);
+    await expect(option).toContainText("$" + printing.prices[0].marketPrice.toFixed(2));
+    await expect(option.locator("img")).toHaveJSProperty("naturalWidth", 100);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(row.locator(".market")).toContainText("$0.35 – $79.16");
   await expect(row.locator(".row-total strong")).toHaveText("$1.05 – $237.48");
   await expect(page.locator(".binder-total strong")).toHaveText("$1.05 – $237.48");
   await button("Photo 2").click();
   await expect(page.getByRole("dialog").getByRole("img")).toBeVisible();
   await page.keyboard.press("Escape");
+
+  // The third thumbnail selects the promo directly, preserving edits to the grouped row.
+  const quantity = row.getByLabel(/Quantity for Pegasus/);
+  const multiplier = row.getByLabel(/TCG multiplier for Pegasus/);
+  await quantity.fill("4");
+  await multiplier.fill("1.5");
+  await options.getByRole("button", { name: promo.cardNumber }).locator("img").tap();
+  await expect(options).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(row.getByText("Estimate", { exact: true })).toHaveCount(0);
+  await expect(row.getByText(promo.cardNumber)).toBeVisible();
+  await expect(quantity).toHaveValue("4");
+  await expect(multiplier).toHaveValue("1.5");
+  await expect(row.locator(".row-total strong")).toHaveText("$474.96");
+
+  // The picker remains available to correct the choice.
   await page.getByRole("button", { name: /Choose printing for Pegasus/ }).click();
   await expect(page.getByRole("dialog").getByText("Holofoil $79.16")).toBeVisible();
   await expect(page.getByRole("dialog").getByText("Normal $0.35")).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: /84\/204/ }).click();
-  await expect(page.getByText("$1.05").first()).toBeVisible();
-  await page.getByLabel("TCG multiplier", { exact: true }).fill("1.5");
+  await page.getByRole("dialog").getByRole("button", { name: card.cardNumber }).click();
+  await expect(row.locator(".row-total strong")).toHaveText("$2.12");
+  await page.getByLabel("TCG multiplier", { exact: true }).fill("2");
   await button("Apply to all").click();
-  await expect(page.getByText("$1.59").first()).toBeVisible();
+  await expect(row.locator(".row-total strong")).toHaveText("$2.80");
   await page.getByLabel(/Finish for Pegasus/).selectOption("coldFoil");
   await page.getByLabel(/Quantity for Pegasus/).fill("0");
   await expect(button("Export CSV")).toBeDisabled();
