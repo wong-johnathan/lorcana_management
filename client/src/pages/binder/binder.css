@@ -105,6 +105,8 @@
   position: absolute; background: #22223dcf; color: white; padding: 6px;
   border-radius: 50%; right: 6px; top: 6px;
 }
+.photo-tile .rotate-photo { left: 6px; right: auto; }
+.photo-tile small { display: block; color: var(--accent); font-size: 12px; }
 .photo-tile b { font-weight: 600; color: #14725a; }
 .photo-tile strong { display: block; color: #a72a3d; }
 .upload-actions { margin-top: 20px; gap: 18px; }
@@ -239,6 +241,7 @@
   .upload-actions, .upload-actions > div { align-items: stretch; flex-direction: column; }
   .upload-actions p { max-width: none; }
   .photo-tile img { height: 150px; }
+  .photo-tile button { padding: 9px; }
   .photo-drop.has-photos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .binder-row { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
   .binder-identity { grid-column: 1 / -1; padding-right: 34px; }

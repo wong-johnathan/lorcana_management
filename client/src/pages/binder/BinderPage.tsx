@@ -11,11 +11,12 @@ import Review from "./ReviewPage";
 import "./binder.css";
 
 const maxPhotos = 12;
+type QueuedPhoto = Photo & { autoRotated: boolean; manual?: { base: Blob; turns: number } };
 
 export default function BinderPage() {
   const { session } = useAuth();
   const [params, setParams] = useSearchParams();
-  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [photos, setPhotos] = useState<QueuedPhoto[]>([]);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [access, setAccess] = useState<"checking" | "ready" | "login" | "restricted" | "offline">("checking");
   const [busy, setBusy] = useState("");
@@ -73,7 +74,7 @@ export default function BinderPage() {
         break;
       }
       try {
-        next.push({ id, image: await preparePhoto(file) });
+        next.push({ id, ...await preparePhoto(file) });
       } catch (error) {
         messages.add((error as Error).message);
       }
@@ -126,6 +127,27 @@ export default function BinderPage() {
     setPhotos(photos.filter((_, i) => i !== index));
     setRows(null);
     setNotice("");
+  }
+
+  async function rotate(index: number) {
+    const photo = photos[index];
+    if (busy || !canScan) return;
+    if (photo.pockets && rows && !window.confirm("Rotating this photo resets review edits and requires a new scan of this page. Continue?")) return;
+    setNotice("");
+    setBusy("Rotating photo…");
+    try {
+      // Always start from the first prepared JPEG to avoid compounding quality loss.
+      const base = photo.manual?.base ?? photo.image;
+      const turns = ((photo.manual?.turns ?? 0) + 1) % 4;
+      const image = turns ? (await preparePhoto(base, turns)).image : base;
+      const updated = { id: photo.id, image, autoRotated: false, manual: { base, turns } };
+      setPhotos(photos.map((p, i) => i === index ? updated : p));
+      if (photo.pockets) setRows(null);
+    } catch (error) {
+      setNotice((error as Error).message);
+    } finally {
+      setBusy("");
+    }
   }
 
   const complete = scanned.length === photos.length && photos.length > 0;
@@ -189,9 +211,13 @@ export default function BinderPage() {
                 </div> :
                 photos.map((photo, i) => <div className="photo-tile" key={photo.id}>
                   <PhotoPreview image={photo.image} index={i} />
+                  <button className="rotate-photo" title="Rotate clockwise" aria-label={`Rotate photo ${i + 1} clockwise`}
+                    disabled={!!busy || !canScan} onClick={() => void rotate(i)}>
+                    <Icon name="rotate" /></button>
                   <button title="Remove" aria-label={`Remove photo ${i + 1}`} disabled={!!busy} onClick={() => remove(i)}>
                     <Icon name="close" /></button>
                   <span>Photo {i + 1} {photo.pockets && <b>· {photo.pockets.length} found</b>}</span>
+                  {photo.autoRotated && !photo.pockets && <small>Auto-rotated</small>}
                   {photo.error && <strong>Scan failed</strong>}
                 </div>)}
             </div>
