@@ -52,6 +52,7 @@ test("phone uploads, partial retry, deduplication, correction and pricing stay i
   const input = page.getByLabel("Choose binder photos", { exact: true });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await expect(button("Choose photos")).toBeEnabled();
+  await expect(button("Choose photos")).toHaveCSS("font-family", /^"Inter Variable"/);
   await input.setInputFiles([file("one.png"), file("two.png"), file("extra.png")]);
   await button("Remove photo 3").click();
   expect(scans).toBe(0);

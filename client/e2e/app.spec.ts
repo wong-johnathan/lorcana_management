@@ -878,6 +878,7 @@ test("imports a Playables file, confirms replacement and exports one line per fa
     name: "deck.txt", mimeType: "text/plain", buffer: Buffer.from(text),
   });
   await expect(dialog.getByLabel("Decklist")).toHaveValue(text);
+  await expect(dialog.getByLabel("Decklist")).toHaveCSS("font-family", /^"Inter Variable"/);
   await mode.selectOption("replace");
   await dialog.getByRole("button", { name: "Preview list" }).click();
   await expect(dialog.getByText(title)).toBeVisible();
