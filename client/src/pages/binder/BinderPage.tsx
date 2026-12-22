@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { binder } from "../../services/api";
 import { Brand, Icon } from "./Icons";
 import { rankArtwork } from "./artwork";
-import { preparePhoto } from "./images";
+import { prepareFrame, preparePhoto } from "./images";
+import BinderCamera from "./BinderCamera";
 import { PhotoPreview } from "./PhotoPreview";
 import { groupPhotos, type Photo, type Row } from "./review";
 import Review from "./ReviewPage";
@@ -24,10 +25,18 @@ export default function BinderPage() {
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
+  const cameraSequence = useRef(0);
+  const [cameraStart, setCameraStart] = useState<number | null>(null);
+  const closeCamera = useCallback(() => setCameraStart(null), []);
   const task = useRef<AbortController | null>(null);
   const reviewing = params.get("step") === "review" && rows !== null;
   const scanned = photos.filter(photo => photo.pockets);
   const canScan = access === "ready";
+  const addDisabled = !!busy || !canScan || photos.length >= maxPhotos;
+
+  useEffect(() => {
+    if (reviewing || !canScan) closeCamera();
+  }, [reviewing, canScan, closeCamera]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -64,7 +73,7 @@ export default function BinderPage() {
     setBusy("Preparing photos…");
     for (const file of files) {
       // Phone cameras can reuse the same file metadata for successive shots.
-      const id = fromCamera ? crypto.randomUUID() : JSON.stringify([file.name, file.size, file.lastModified]);
+      const id = fromCamera ? `capture-${++cameraSequence.current}` : JSON.stringify([file.name, file.size, file.lastModified]);
       if (next.some(p => p.id === id)) {
         messages.add("Skipped an already selected photo.");
         continue;
@@ -82,6 +91,30 @@ export default function BinderPage() {
     setPhotos(next);
     setNotice([...messages].join(" "));
     setBusy("");
+  }
+
+  function openCamera() {
+    setNotice("");
+    if (!navigator.mediaDevices?.getUserMedia || !window.HTMLDialogElement?.prototype.showModal) {
+      cameraInput.current?.click();
+      return;
+    }
+    setCameraStart(photos.length);
+  }
+
+  async function capture(video: HTMLVideoElement) {
+    if (addDisabled) return;
+    setNotice("");
+    setBusy("Preparing photo…");
+    try {
+      const photo = await prepareFrame(video);
+      const id = `capture-${++cameraSequence.current}`;
+      setPhotos(current => [...current, { id, ...photo }]);
+    } catch {
+      setNotice("Couldn’t capture this page. Please try again.");
+    } finally {
+      setBusy("");
+    }
   }
 
   function review(list: Photo[]) {
@@ -153,10 +186,9 @@ export default function BinderPage() {
   const complete = scanned.length === photos.length && photos.length > 0;
   const pending = photos.length - scanned.length;
   const hasErrors = photos.some(p => p.error);
-  const addDisabled = !!busy || !canScan || photos.length >= maxPhotos;
   const photoSources = <div className="photo-sources">
     <button className={photos.length ? "camera-action ink-link" : "camera-action ink-button primary"}
-      disabled={addDisabled} onClick={() => cameraInput.current?.click()}>
+      disabled={addDisabled} onClick={openCamera}>
       <Icon name="camera" />Take photo
     </button>
     <button className={photos.length ? "ink-link" : "ink-button choose-photos"}
@@ -198,6 +230,11 @@ export default function BinderPage() {
               accept="image/jpeg,image/png,image/webp" disabled={addDisabled} onChange={onPhotosSelected} />
             <input ref={cameraInput} type="file" hidden aria-label="Take a binder photo"
               accept="image/*" capture="environment" disabled={addDisabled} onChange={onPhotosSelected} />
+            {cameraStart !== null && canScan && <BinderCamera count={photos.length} limit={maxPhotos}
+              last={photos.length > cameraStart ? photos.at(-1)?.image : undefined}
+              busy={!!busy} notice={notice} capture={capture} done={closeCamera}
+              undo={() => { setPhotos(photos.slice(0, -1)); setNotice(""); }}
+              usePhoneCamera={() => { closeCamera(); cameraInput.current?.click(); }} />}
             <div className={`photo-drop ${dragging ? "is-dragging" : ""} ${photos.length ? "has-photos" : ""}`}
               onDragOver={event => { event.preventDefault(); if (!busy) setDragging(true); }}
               onDragLeave={event => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDragging(false); }}
