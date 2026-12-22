@@ -1,9 +1,13 @@
 import type { Config } from "tailwindcss";
+import defaultTheme from "tailwindcss/defaultTheme";
 
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['"Inter Variable"', "Inter", ...defaultTheme.fontFamily.sans],
+      },
       colors: {
         lorcana: {
           amber: "#F5A623",

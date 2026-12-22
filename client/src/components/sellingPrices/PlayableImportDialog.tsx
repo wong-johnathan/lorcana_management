@@ -166,7 +166,7 @@ export function PlayableImportDialog({ session, onSaved, onClose }: {
               <textarea id="playable-list" rows={7} spellCheck={false} autoFocus value={text}
                 onChange={event => { setText(event.target.value); setError(""); }}
                 placeholder={"4 Elsa - Snow Queen\n4x Let It Go\nA Whole New World"}
-                className="block w-full rounded-lg border border-gray-700 bg-gray-950 p-3 font-mono text-sm placeholder:text-gray-400 focus:border-amber-400" />
+                className="block w-full rounded-lg border border-gray-700 bg-gray-950 p-3 text-sm placeholder:text-gray-400 focus:border-amber-400" />
               <p className="mt-1 text-xs text-gray-400">One card per line · Up to 5,000 lines · 256 KB max</p>
             </div>
             <label className="block font-medium">Import mode
