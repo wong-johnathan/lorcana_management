@@ -23,5 +23,10 @@ test("phone deep link and refresh stay on the standalone scanner without auth", 
     await expect(page.getByRole("heading", { name: "Artwork scanner setup" })).toBeVisible();
   }
   await expect(page.locator('a[href="/beta/binder-test"]')).toBeVisible();
+  await expect(page.locator("body")).toHaveCSS("font-family", /^"Inter Variable"/);
+  expect(await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].some(face => face.family.includes("Inter Variable") && face.status === "loaded");
+  })).toBe(true);
   expect(api).toEqual([]);
 });
