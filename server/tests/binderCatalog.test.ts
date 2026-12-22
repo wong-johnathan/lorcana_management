@@ -26,12 +26,12 @@ it("preserves duplicates, positions and unknown pockets for the review step", ()
   const unreadable = pocket("", "", "4", "84");
   const unknown = pocket("Not in the catalog");
   const uncertain = { ...horse, uncertain: true };
-  expect(matchBinder([horse, unreadable, horse, unknown, uncertain], catalog)).toEqual([
+  expect(matchBinder([horse, unreadable, horse, unknown, uncertain], catalog)).toMatchObject([
     { detection: horse, candidates: [hero], confident: true },
     { detection: unreadable, candidates: [], confident: false },
     { detection: horse, candidates: [hero], confident: true },
     { detection: unknown, candidates: [], confident: false },
-    { detection: uncertain, candidates: [hero], confident: false },
+    { detection: uncertain, candidates: [hero], confident: true },
   ]);
 });
 
@@ -43,7 +43,7 @@ it("orders tied printings consistently and uses readable identifiers to disambig
     { ...full, setCode: "P1", number: "05" },
     { ...full, setCode: "1", number: "108" },
   ], catalog);
-  expect(results[0]).toEqual({ detection: full, candidates: [dragon, earlyPromo, reprint], confident: false });
+  expect(results[0]).toMatchObject({ detection: full, candidates: [dragon, earlyPromo, reprint], confident: false });
   expect(results.map(row => row.candidates[0])).toEqual([dragon, reprint, earlyPromo, reprint]);
   expect(results.map(row => row.confident)).toEqual([false, true, true, false]);
   expect(matchBinder([full], [...catalog].reverse())[0]).toEqual(results[0]);
@@ -78,4 +78,73 @@ it("limits suggestions, preferring canonical cards to supplemental promos when h
   const [result] = matchBinder([pocket("A Whole New World")], many);
   expect(result.candidates.map(card => card.externalId)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   expect(result.confident).toBe(false);
+});
+
+const bo = { ...printing(2728, "Bo Peep", "Caring Shepherd", "12", "13/204 • EN • 12"),
+  inkCost: 3, strength: 2, willpower: 3, abilities: "SOMEBODY DO SOMETHING! Your characters named Woody gain Bodyguard." };
+const bullseye = { ...printing(2732, "Bullseye", "Loyal Horse", "12", "17/204 • EN • 12"),
+  inkCost: 3, strength: 4, willpower: 3, abilities: "LET’S RIDE" };
+
+it("selects the only Bullseye and corrects Bo Peep’s subtitle even when the model flags uncertainty", () => {
+  const [horse, shepherd, nameOnly] = matchBinder([
+    { ...pocket("Bullseye", "Loyal Horse"), uncertain: true },
+    { ...pocket("Bo Peep", "Steel Shepherd"), uncertain: true },
+    pocket("Bo Peep"),
+  ], [bo, bullseye]);
+  expect(horse).toMatchObject({ candidates: [bullseye], confident: true,
+    match: { reason: "title", matched: ["Name", "Subtitle"], conflicts: [] } });
+  expect(shepherd).toMatchObject({ candidates: [bo], confident: true,
+    match: { reason: "name", matched: ["Name"], conflicts: ["Subtitle"] } });
+  expect(nameOnly).toMatchObject({ candidates: [bo], confident: true, match: { reason: "name" } });
+});
+
+it("holds a unique name or title for review when a visible identifier or stat contradicts it", () => {
+  const results = matchBinder([
+    pocket("Bo Peep", "Steel Shepherd", "11"),
+    pocket("Bullseye", "Loyal Horse", "12", "13"),
+    { ...pocket("Bullseye", "Loyal Horse"), inkCost: 4, strength: 3, willpower: 6 },
+  ], [bo, bullseye]);
+  expect(results.map(r => r.match.conflicts)).toEqual([
+    ["Subtitle", "Set"], ["Collector number"], ["Ink cost", "Strength", "Willpower"],
+  ]);
+  expect(results.every(r => !r.confident && r.match.reason === "conflict")).toBe(true);
+});
+
+it("uses corroborating card details to resolve a misread name and subtitle, never a fuzzy name alone", () => {
+  const child = { ...printing(1, "Gosalyn Mallard", "Curious Child", "11", "149/204 • EN • 11"),
+    inkCost: 3, strength: 1, willpower: 3, abilities: "KEEN GEAR" };
+  const quack = { ...printing(2, "Gosalyn Mallard", "The Quiverwing Quack", "12", "1/204 • EN • 12"),
+    inkCost: 2, strength: 2, willpower: 3, abilities: "HEROIC INTERVENTION When you play this character" };
+  const read = { ...pocket("Goslyn Mallard", "The Quarreling Duck"), uncertain: true };
+  const [bare, footer, stats, ability, weak, clash] = matchBinder([
+    read,
+    { ...read, setCode: "12", number: "1" },
+    { ...read, inkCost: 2, strength: 2, willpower: 3 },
+    { ...read, setCode: "12", ability: "Heroic intervention!" },
+    { ...read, inkCost: 2 },
+    { ...read, setCode: "11", number: "1", strength: 2 },
+  ], [child, quack]);
+  expect(bare.candidates).toHaveLength(2);
+  expect([bare, weak, clash].every(r => !r.confident)).toBe(true);
+  expect(footer).toMatchObject({ confident: true, match: { reason: "number" } });
+  expect(stats).toMatchObject({ confident: true, match: { reason: "details", matched: ["Ink cost", "Strength", "Willpower"] } });
+  expect(ability).toMatchObject({ confident: true, match: { reason: "details", matched: ["Set", "Ability"] } });
+  for (const result of [stats, ability, footer]) expect(result.candidates[0]).toEqual(quack);
+});
+
+it("does not treat shared Ariel stats as evidence of a particular printing", () => {
+  const regular = { ...printing(2733, "Ariel", "Curious Traveler", "12", "18/204 • EN • 12"),
+    inkCost: 4, strength: 3, willpower: 3, abilities: "FAMILIAR GROUND Whenever this character quests" };
+  const promo = { ...regular, id: "other", externalId: 2958, cardNumber: "43/P3 • EN • 12" };
+  const read = { ...pocket("Ariel", "Curious Traveler", "12"), uncertain: true,
+    inkCost: 4, strength: 3, willpower: 3, ability: "Familiar Ground" };
+  const [both, missing, numbered] = matchBinder([
+    read, { ...read, subtitle: "" }, { ...read, number: "43" },
+  ], [regular, promo]);
+  for (const result of [both, missing]) expect(result).toMatchObject({ confident: false, match: { reason: "ambiguous" } });
+  expect(numbered).toMatchObject({ confident: true, match: { reason: "number" } });
+  expect(numbered.candidates[0]).toEqual(promo);
+  const sparse = printing(2958, "Ariel", "Curious Traveler", "12", "43/P3 • EN • 12");
+  const [incomplete] = matchBinder([{ ...read, subtitle: "Curious Travelar" }], [regular, sparse]);
+  expect(incomplete.confident).toBe(false);
 });

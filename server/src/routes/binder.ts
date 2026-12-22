@@ -70,14 +70,17 @@ binderRouter.post("/scan",
 
       // Only load pricing and images for the shortlisted printings.
       const catalog = await db.card.findMany({
-        select: { id: true, externalId: true, name: true, subtitle: true, cardNumber: true, setCode: true },
+        select: {
+          id: true, externalId: true, name: true, subtitle: true, cardNumber: true, setCode: true,
+          inkCost: true, strength: true, willpower: true, abilities: true,
+        },
       });
       const matches = matchBinder(detections, catalog);
       const ids = new Set(matches.flatMap(match => match.candidates.map(card => card.id)));
       const cards = await db.card.findMany({ where: { id: { in: [...ids] } }, select: binderCardSelect });
       const byId = new Map(cards.map(card => [card.id, card]));
-      const pockets = matches.map(({ detection, candidates, confident }) => ({
-        detection,
+      const pockets = matches.map(({ detection, candidates, confident, match }) => ({
+        detection, match,
         candidates: candidates.flatMap(card => byId.get(card.id) ?? []),
         confident: confident && byId.has(candidates[0].id),
       }));

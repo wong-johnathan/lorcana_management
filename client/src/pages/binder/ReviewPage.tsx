@@ -5,7 +5,7 @@ import { cardArtUrl, fallbackCardImage } from "../../utils/cardImages";
 import { SELLING_FINISHES, type SellingFinish } from "../../utils/sellingPrices";
 import { Icon } from "./Icons";
 import { PhotoPreview } from "./PhotoPreview";
-import { cardName, dollars, exportCsv, priceRange, priceRow, quotes, selectCard, validMultiplier, type Photo, type Row } from "./review";
+import { cardName, dollars, exportCsv, priceRange, priceRow, quotes, scanLabel, selectCard, titleKey, validMultiplier, type Photo, type Row } from "./review";
 
 function Dialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -26,6 +26,51 @@ function Dialog({ title, close, children }: { title: string; close: () => void; 
 function CardImage({ card }: { card?: BinderCard }) {
   return card && cardArtUrl(card) ? <img key={card.id} loading="lazy" className="binder-card" src={cardArtUrl(card)}
     alt={cardName(card)} onError={event => fallbackCardImage(event, card)} /> : <span className="binder-card">?</span>;
+}
+
+const explanations = {
+  title: "The full title matches one catalog card.",
+  name: "Only one catalog card has this name.",
+  number: "The collector number identifies the printing.",
+  details: "The visible fields distinguish this card from similar cards.",
+  conflict: "Some fields disagree with the closest catalog result.",
+  ambiguous: "The scan could not identify a single printing.",
+  unmatched: "No close catalog match was found. Try searching by name.",
+};
+
+function ScanDetails({ row, close }: { row: Row; close: () => void }) {
+  // Repeated copies with the same reading on one page share an explanation.
+  const readings = new Map<string, { scan: Row["scans"][number]; count: number }>();
+  for (const scan of row.scans) {
+    const key = JSON.stringify(scan);
+    const previous = readings.get(key);
+    if (previous) previous.count++;
+    else readings.set(key, { scan, count: 1 });
+  }
+  return <Dialog title="Scan details" close={close}>
+    <p>{row.manual ? "You chose this printing. The original readings are shown below." : row.title}</p>
+    {[...readings.values()].map(({ scan: { page, detection, match }, count }, i) => {
+      const fields = [
+        detection.setCode && "Set " + detection.setCode, detection.number && "#" + detection.number,
+        detection.inkCost != null && "Ink cost " + detection.inkCost,
+        detection.strength != null && "Strength " + detection.strength,
+        detection.willpower != null && "Willpower " + detection.willpower,
+      ].filter(Boolean);
+      return <section className="binder-reading" key={i}>
+        <h3>Photo {page + 1}{count > 1 && ` · ${count} copies`}</h3>
+        <strong>{cardName(detection) || "Unreadable title"}</strong>
+        {!!fields.length && <p>{fields.join(" · ")}</p>}
+        {detection.ability && <p>Ability · {detection.ability}</p>}
+        {!detection.setCode && !detection.number && <p>No set or collector number was read.</p>}
+        {detection.uncertain && <p>DeepSeek marked this reading as uncertain.</p>}
+        {!row.manual && <div>
+          {explanations[match.reason]}
+          {!!match.matched.length && <p>Matched · {match.matched.join(", ")}</p>}
+          {!!match.conflicts.length && <p className="reading-conflict">Different · {match.conflicts.join(", ")}</p>}
+        </div>}
+      </section>;
+    })}
+  </Dialog>;
 }
 
 function CardPicker({ row, select, close }: { row?: Row; select: (card: BinderCard) => void; close: () => void }) {
@@ -93,6 +138,7 @@ export default function Review({ rows, photos, onChange, onBack, onReset }: Prop
   const [multiplier, setMultiplier] = useState("1");
   const [picker, setPicker] = useState<{ row?: Row }>();
   const [viewing, setViewing] = useState<number>();
+  const [details, setDetails] = useState<Row>();
   const [message, setMessage] = useState("");
   const prices = rows.map(priceRow);
   const minTotal = prices.reduce((sum, p) => sum + (p.min ?? 0n), 0n);
@@ -156,8 +202,12 @@ export default function Review({ rows, photos, onChange, onBack, onReset }: Prop
         const { variants, validQuantity, market, unit, min, max, alternatives, finishes, estimate } = prices[index];
         const images = (row.card ? [row.card] : alternatives).filter(cardArtUrl).slice(0, 2);
         const photo = row.pages[0];
-        const printing = row.card?.cardNumber ?? (alternatives.length === 1
-          ? "Suggested · " + alternatives[0].cardNumber.split(" • ")[0]
+        const label = scanLabel(row);
+        const suggestion = alternatives.length === 1 ? alternatives[0] : undefined;
+        const correction = suggestion && titleKey(cardName(suggestion)) !== titleKey(row.title)
+          ? cardName(suggestion) + " · " : "";
+        const printing = row.card?.cardNumber ?? (suggestion
+          ? "Suggested · " + correction + suggestion.cardNumber.split(" • ")[0]
           : alternatives.length ? `Compare ${alternatives.length} printings` : "Choose printing");
         return <article key={row.id} className="binder-grid binder-row" aria-label={row.title}>
           <div className="binder-identity">
@@ -178,6 +228,10 @@ export default function Review({ rows, photos, onChange, onBack, onReset }: Prop
                   aria-label={`Confirm ${alternatives[0].cardNumber} for ${row.title}`}
                   onClick={() => choose(alternatives[0], row)}>Confirm</button>}
                 {row.pages.map(i => <button key={i} onClick={() => setViewing(i)}>Photo {i + 1}</button>)}
+                {label && <button className={row.card ? "reading-link" : "reading-link needs-review"}
+                  aria-haspopup="dialog" onClick={() => setDetails(row)}>
+                  <Icon name="scan" />{label}
+                </button>}
               </div>
             </div>
           </div>
@@ -218,6 +272,7 @@ export default function Review({ rows, photos, onChange, onBack, onReset }: Prop
     </div>
     {picker && <CardPicker row={picker.row} close={() => setPicker(undefined)}
       select={card => choose(card, picker.row, picker.row?.card?.id === card.id ? picker.row.finish : undefined)} />}
+    {details && <ScanDetails row={details} close={() => setDetails(undefined)} />}
     {viewing !== undefined && <Dialog title={`Photo ${viewing + 1}`} close={() => setViewing(undefined)}>
       <PhotoPreview image={photos[viewing].image} index={viewing} />
     </Dialog>}

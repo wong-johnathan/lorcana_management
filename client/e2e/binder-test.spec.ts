@@ -98,3 +98,46 @@ test("private deployments show the access requirement before uploading", async (
   await expect(page.getByRole("link", { name: "Sign in as an operator" })).toHaveAttribute("href", "/login");
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeDisabled();
 });
+
+test("corrected names show the source reading while conflicting stats keep a provisional price", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const shepherd = { ...card, id: "bo", externalId: 2728, name: "Bo Peep", subtitle: "Caring Shepherd",
+    cardNumber: "13/204 • EN • 12", setCode: "12", setName: "Wilds Unknown", imageUrl: "" };
+  const scan = {
+    ...pocket.detection, name: shepherd.name, subtitle: "Steel Shepherd",
+    inkCost: 3, strength: 2, willpower: 3, ability: "Somebody do something!",
+  };
+  const corrected = { detection: scan, candidates: [shepherd], confident: true,
+    match: { reason: "name", matched: ["Name", "Strength", "Ability"], conflicts: ["Subtitle"] } };
+  const conflict = { detection: { ...scan, strength: 0 }, candidates: [shepherd], confident: false,
+    match: { reason: "conflict", matched: ["Name"], conflicts: ["Subtitle", "Strength"] } };
+  await page.route("**/api/auth/config", route => route.fulfill({ json: {} }));
+  await page.route("**/api/binder/access", route => route.fulfill({ json: { publicScans: true } }));
+  await page.route("**/api/binder/scan", route => route.fulfill({ json: { pockets: [corrected, corrected, conflict] } }));
+  await page.goto(route);
+  await expect(page.getByRole("button", { name: "Choose photos" })).toBeEnabled();
+  const png = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
+  await page.locator("input[type=file]").setInputFiles({
+    name: "binder.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
+  });
+  await page.getByRole("button", { name: "Scan 1 photo" }).click();
+  const matched = page.getByRole("article", { name: /Caring Shepherd/ });
+  await expect(matched.getByRole("button", { name: /Confirm/ })).toHaveCount(0);
+  await matched.getByRole("button", { name: "Matched by name" }).click();
+  const details = page.getByRole("dialog", { name: "Scan details" });
+  await expect(details.getByText("Photo 1 · 2 copies")).toBeVisible();
+  await expect(details.getByText("Bo Peep – Steel Shepherd")).toBeVisible();
+  await expect(details.getByText("Ability · Somebody do something!")).toBeVisible();
+  await expect(details.getByText("Different · Subtitle")).toBeVisible();
+  await page.keyboard.press("Escape");
+  const pending = page.getByRole("article", { name: /Steel Shepherd/ });
+  await expect(pending.getByText("Estimate", { exact: true })).toBeVisible();
+  await pending.getByRole("button", { name: "Conflicting details" }).click();
+  await expect(details.getByText(/Strength 0/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await pending.getByRole("button", { name: /Confirm 13\/204/ }).click();
+  await expect(matched.getByLabel(/Quantity for Bo Peep/)).toHaveValue("3");
+  await matched.getByRole("button", { name: "Original scan" }).click();
+  await expect(details.getByText(/Different · Subtitle/)).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

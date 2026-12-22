@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { exportCsv, groupPhotos, priceRow, selectCard, type Photo } from "../pages/binder/review";
+import { exportCsv, groupPhotos, priceRow, scanLabel, selectCard, type Photo } from "../pages/binder/review";
 import type { BinderCard, Pocket } from "../types/binder";
 
 function card(externalId: number, name: string, subtitle: string, cardNumber: string): BinderCard {
@@ -29,6 +29,61 @@ function copies(count: number, first: BinderCard, ...others: BinderCard[]): Pock
 function page(id: string, ...pockets: Pocket[]): Photo {
   return { id, image: new Blob(), pockets };
 }
+
+const shepherd = card(2728, "Bo Peep", "Caring Shepherd", "13/204 • EN • 12");
+const corrected: Pocket = {
+  confident: true, candidates: [shepherd],
+  detection: { name: "Bo Peep", subtitle: "Steel Shepherd", setCode: "", number: "", uncertain: true,
+    inkCost: 3, strength: 2, willpower: 3, ability: "Somebody do something!" },
+  match: { reason: "name", matched: ["Name", "Ink cost", "Strength", "Willpower", "Ability"], conflicts: ["Subtitle"] },
+};
+
+it("uses the catalog title for corrected matches, retaining original readings across photos", () => {
+  const [row] = groupPhotos([page("one", corrected)]);
+  expect(scanLabel(row)).toBe("Matched by name");
+  expect(row).toMatchObject({ title: "Bo Peep – Caring Shepherd", card: shepherd, previews: [] });
+  expect(exportCsv([row])).toContain('"Bo Peep – Caring Shepherd","13/204 • EN • 12"');
+  const [exact] = copies(1, shepherd);
+  exact.match = { reason: "title", matched: ["Name", "Subtitle"], conflicts: [] };
+  const [group] = groupPhotos([page("one", corrected), page("two", exact)]);
+  expect(group.scans.map(s => s.detection)).toEqual([corrected.detection, exact.detection]);
+  expect(scanLabel(group)).toBe("How these matched");
+  expect(priceRow(group).cents).toBe(70n);
+  expect(scanLabel(selectCard([group], shepherd, group, "coldFoil")[0])).toBe("How these matched");
+  expect(scanLabel(selectCard([group], pegasus, group)[0])).toBe("Original scan");
+});
+
+it("offers only a provisional quote for an exact name with conflicting stats", () => {
+  const conflict: Pocket = {
+    ...corrected, confident: false, detection: { ...corrected.detection, strength: 0 },
+    match: { reason: "conflict", matched: ["Name"], conflicts: ["Strength", "Subtitle"] },
+  };
+  const [row] = groupPhotos([page("one", conflict)]);
+  expect(scanLabel(row)).toBe("Conflicting details");
+  expect(priceRow(row)).toMatchObject({ alternatives: [shepherd], min: 35n, cents: null });
+  expect(exportCsv([row])).not.toContain(shepherd.cardNumber);
+  for (const match of [undefined, { reason: "ambiguous" as const, matched: ["Name"], conflicts: [] }]) {
+    const [unresolved] = groupPhotos([page("one", { ...conflict, match })]);
+    expect(unresolved.card).toBeUndefined();
+    expect(unresolved.previews).toEqual([]);
+  }
+  const rows = groupPhotos([page("one", conflict), page("two", corrected)]);
+  const [merged] = selectCard(rows, shepherd, rows[0]);
+  expect(merged.scans.map(s => s.detection.strength)).toEqual([0, 2]);
+  expect(scanLabel(merged)).toBe("Original scan");
+  expect(priceRow(merged).cents).toBe(70n);
+});
+
+it("keeps a mixed group uncertain even when artwork favors a single printing", () => {
+  const [known] = copies(1, pegasus);
+  known.match = { reason: "number", matched: ["Name", "Collector number"], conflicts: [] };
+  const [pending] = copies(1, pegasus, reprint);
+  pending.match = { reason: "ambiguous", matched: ["Name", "Subtitle"], conflicts: [] };
+  const [row] = groupPhotos([page("one", known, { ...pending, visualIds: [pegasus.id] })]);
+  expect(scanLabel(row)).toBe("Printing uncertain");
+  expect(row.previews).toEqual([pegasus]);
+  expect(priceRow(row).cents).toBeNull();
+});
 
 it("groups 24 occupied pockets across three photos even when Pegasus candidates change order", () => {
   const rows = groupPhotos([

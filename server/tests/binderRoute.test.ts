@@ -52,7 +52,8 @@ it("accepts an opted-in public upload, preserving duplicate pockets while fetchi
   const priced = { ...entry, prices: [{ variant: "Normal", marketPrice: 1.25 }] };
   db.card.findMany.mockResolvedValueOnce([entry]).mockResolvedValueOnce([priced]);
   provider.mockResolvedValueOnce(completion([detection, detection]));
-  const pocket = { detection, candidates: [priced], confident: true };
+  const pocket = { detection, candidates: [priced], confident: true,
+    match: { reason: "title", matched: ["Name", "Subtitle", "Set", "Collector number"], conflicts: [] } };
   await scan().expect(200, { pockets: [pocket, pocket] }).expect("Cache-Control", "private, no-store");
   expect(db.card.findMany.mock.calls[1][0]).toMatchObject({ where: { id: { in: ["peg"] } }, select: { prices: { select: { marketPrice: true } } } });
   expect(provider).toHaveBeenCalledOnce();

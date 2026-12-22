@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Card, Prisma } from "@prisma/client";
 import type { BinderDetection } from "./binderVision.js";
 
 export const binderCardSelect = {
@@ -10,7 +10,10 @@ export const binderCardSelect = {
 } satisfies Prisma.CardSelect;
 
 export type BinderCard = Prisma.CardGetPayload<{ select: typeof binderCardSelect }>;
-type CatalogEntry = Pick<BinderCard, "id" | "externalId" | "name" | "subtitle" | "setCode" | "cardNumber">;
+type CatalogEntry = Pick<Card, "id" | "externalId" | "name" | "subtitle" | "setCode" | "cardNumber">
+  & Partial<Pick<Card, "inkCost" | "strength" | "willpower" | "abilities">>;
+
+type MatchReason = "title" | "name" | "number" | "details" | "conflict" | "ambiguous" | "unmatched";
 
 function key(value: string) {
   return value.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -43,31 +46,81 @@ export function matchBinder<T extends CatalogEntry>(detections: BinderDetection[
 
   return detections.map(detection => {
     const name = key(detection.name);
-    if (!name) return { detection, candidates: [], confident: false };
-    const title = name + key(detection.subtitle);
+    const subtitle = key(detection.subtitle);
+    const title = name + subtitle;
     const exact = catalog.filter(row => row.title === title);
+    const named = catalog.filter(row => row.name === name);
+    // Check uniqueness across the entire catalog, before ranking or truncating.
     let matches = exact;
-    if (!matches.length) matches = catalog.filter(row => nearTitle(title, row.title));
-    if (!matches.length) matches = catalog.filter(row => row.name === name);
+    if (!matches.length) matches = named.filter(row => nearTitle(title, row.title));
+    if (!matches.length) matches = named;
+    if (!matches.length) matches = catalog.filter(row => nearTitle(title, row.title) || nearTitle(name, row.name));
+    if (!name || !matches.length) {
+      return { detection, candidates: [], confident: false, match: { reason: "unmatched", matched: [], conflicts: [] } };
+    }
 
     const set = key(detection.setCode).replace(/^0+(?=\d)/, "");
     const number = collector(detection.number);
-    const ranked = matches.map(({ card, set: cardSet, number: printed }) => {
-      const sameSet = set === cardSet || (/^[a-z]/.test(set) && set === printed?.series);
+    const ability = key(detection.ability ?? "");
+    const ranked = matches.map(({ card, name: cardName, title: cardTitle, set: cardSet, number: printed }) => {
+      const matched: string[] = [], conflicts: string[] = [];
+      const record = (label: string, agrees: boolean) => (agrees ? matched : conflicts).push(label);
+      if (title === cardTitle && name !== cardName) matched.push("Title");
+      else {
+        record("Name", name === cardName);
+        if (subtitle) record("Subtitle", subtitle === key(card.subtitle));
+      }
+
+      const sameSet = !!set && (set === cardSet || (/^[a-z]/.test(set) && set === printed?.series));
       const digits = number && printed && number.digits === printed.digits;
-      const sameNumber = digits && number.suffix === printed.suffix
-        && (!number.series || number.series === printed.series);
-      const score = (sameNumber ? 4 : digits ? 2 : 0) + (sameSet ? 1 : 0);
-      const consistent = (!detection.setCode.trim() || sameSet) && (!detection.number.trim() || !!sameNumber);
-      return { card, score, consistent };
-    }).sort((a, b) => b.score - a.score
+      const sameNumber = !!digits && number.suffix === printed.suffix && (!number.series || number.series === printed.series);
+      if (set) record("Set", sameSet);
+      if (detection.number) record("Collector number", sameNumber);
+      const footerConflict = (!!set && !sameSet) || (!!detection.number && !sameNumber);
+
+      let details = 0, statConflict = false;
+      for (const [field, label] of [["inkCost", "Ink cost"], ["strength", "Strength"], ["willpower", "Willpower"]] as const) {
+        if (detection[field] == null || card[field] == null) continue;
+        const agrees = detection[field] === card[field];
+        record(label, agrees);
+        if (agrees) details++;
+        else statConflict = true;
+      }
+      // Short fragments of rules text are often incomplete. Only count a positive hit.
+      const abilityMatch = ability.length >= 5 && key(card.abilities ?? "").includes(ability);
+      if (abilityMatch) {
+        matched.push("Ability");
+        details++;
+      }
+
+      // Keep footer matches ahead of stats. Stats are shared across reprints.
+      const footer = (sameNumber ? 4 : digits ? 2 : 0) + (sameSet ? 1 : 0);
+      return { card, cardTitle, matched, conflicts, sameNumber, sameSet, footer, details, abilityMatch,
+        conflict: footerConflict || statConflict };
+    }).sort((a, b) => b.footer - a.footer || Number(a.conflict) - Number(b.conflict) || b.details - a.details
       || Number(a.card.externalId <= 0) - Number(b.card.externalId <= 0)
       || a.card.externalId - b.card.externalId);
 
-    // Stable ordering makes duplicate pockets agree, but is never evidence
-    // that distinguishes a reprint or a promo from its regular printing.
-    const confident = !detection.uncertain && exact.length > 0 && ranked[0].consistent
-      && (exact.length === 1 || (!!number && ranked[0].score > ranked[1].score));
-    return { detection, candidates: ranked.slice(0, 8).map(row => row.card), confident };
+    const [best, next] = ranked;
+    let reason: MatchReason = "ambiguous";
+    // A model uncertainty flag alone does not create a second printing.
+    // Only override an incorrect subtitle when the name itself is unique
+    // or independent details resolve the ambiguity.
+    if (best.conflict) reason = "conflict";
+    else if (exact.length === 1) reason = "title";
+    else if (!exact.length && named.length === 1) reason = "name";
+    else if (best.sameNumber && (!next || best.footer > next.footer)
+      && (best.sameSet || (exact.length > 0 && !detection.uncertain))) reason = "number";
+    else if (!exact.length && (best.abilityMatch || best.details >= 2)
+      && (best.sameSet || best.sameNumber || best.details >= 3)
+      // Incomplete promo metadata cannot prove that the regular printing won.
+      && ranked.slice(1).every(other => other.cardTitle !== best.cardTitle
+        && (other.conflict || other.details < best.details))) reason = "details";
+
+    return {
+      detection, candidates: ranked.slice(0, 8).map(row => row.card),
+      confident: reason !== "conflict" && reason !== "ambiguous",
+      match: { reason, matched: best.matched, conflicts: best.conflicts },
+    };
   });
 }
