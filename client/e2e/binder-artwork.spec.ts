@@ -54,17 +54,25 @@ for (const mixed of [false, true]) {
     await page.getByRole("button", { name: "Scan 1 photo" }).click();
     const row = page.getByRole("article");
     await expect(row.getByLabel(/Quantity for Hiro/)).toHaveValue("2");
-    await expect(row.getByRole("button", { name: /Choose printing for Hiro/ }))
-      .toHaveText(mixed ? "Compare 2 printings" : "Suggested · 24B/P2");
     await expect(row.getByText("Estimate", { exact: true })).toBeVisible();
     await expect(row.locator(".market")).toContainText(mixed ? "$1.00 – $12.00" : "$12.00");
     const confirm = row.getByRole("button", { name: /Confirm 24B/ });
+    const options = row.getByRole("group", { name: /Select a printing for Hiro/ });
     if (mixed) {
       await expect(confirm).toHaveCount(0);
+      // These catalog entries have no image. Both choices must still work via keyboard.
+      await expect(options.getByRole("button")).toHaveCount(2);
+      await options.getByRole("button", { name: /24A\/P2/ }).focus();
+      await page.keyboard.press("Tab");
+      await expect(options.getByRole("button", { name: /24B\/P2/ })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
     } else {
+      await expect(options).toHaveCount(0);
+      await expect(row.getByRole("button", { name: /Choose printing for Hiro/ })).toHaveText("Suggested · 24B/P2");
       await confirm.click();
-      await expect(row.getByText("Estimate", { exact: true })).toHaveCount(0);
-      await expect(row.locator(".row-total strong")).toHaveText("$24.00");
     }
+    await expect(row.getByText("Estimate", { exact: true })).toHaveCount(0);
+    await expect(row.locator(".row-total strong")).toHaveText("$24.00");
   });
 }
