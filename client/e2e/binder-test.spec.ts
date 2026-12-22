@@ -121,8 +121,9 @@ test("phone uploads, partial retry, deduplication, correction and pricing stay i
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("phone captures and gallery uploads share the limit and wait for an explicit scan", async ({ page }) => {
+test("without live camera support, native captures and gallery uploads share the scan limit", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
+  await page.addInitScript(() => Object.defineProperty(navigator, "mediaDevices", { value: undefined }));
   let scans = 0;
   const match = { ...pocket, confident: true, candidates: [{ ...card, imageUrl: "" }] };
   await page.route("**/api/auth/config", route => route.fulfill({ json: {} }));
