@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { exportCsv, groupPhotos, priceRow, scanLabel, selectCard, type Photo } from "../pages/binder/review";
+import { exportCsv, groupPhotos, priceRow, printingChoices, scanLabel, selectCard, type Photo } from "../pages/binder/review";
 import type { BinderCard, Pocket } from "../types/binder";
 
 function card(externalId: number, name: string, subtitle: string, cardNumber: string): BinderCard {
@@ -182,7 +182,12 @@ it("estimates only full title matches and ignores visual hints for incomplete or
     const [row] = groupPhotos([page("one", {
       ...pocket, visualIds: [pegasus.id], detection: { ...pocket.detection, subtitle },
     })]);
+    expect(printingChoices(row)).toEqual(pocket.candidates);
     expect(priceRow(row)).toMatchObject({ alternatives: [], estimate: undefined, min: null, max: null });
+    expect(exportCsv([row])).not.toContain(pegasus.cardNumber);
+    const [chosen] = selectCard([row], pegasus, row);
+    expect(printingChoices(chosen)).toEqual([]);
+    expect(priceRow(chosen).cents).toBe(35n);
   }
 });
 

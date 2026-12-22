@@ -121,6 +121,69 @@ test("phone uploads, partial retry, deduplication, correction and pricing stay i
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test("name-only scans stay separate and unpriced until matching thumbnails are tapped", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const name = "Mother Gothel";
+  const candidates = [
+    { ...card, name, id: "evil", externalId: 3064, subtitle: "Evil as Ever", cardNumber: "93/207 • EN • 13",
+      setCode: "13", setName: "Attack of the Vine!", prices: [{ variant: "Normal", marketPrice: 2 }] },
+    { ...card, name, id: "epic", externalId: 3185, subtitle: "Evil as Ever", cardNumber: "214/207 • EN • 13",
+      setCode: "13", setName: "Attack of the Vine!", rarity: "Epic", foilTypes: ["Satin"], prices: [{ variant: "Holofoil", marketPrice: 3 }] },
+    { ...card, name, id: "withered", externalId: 332, subtitle: "Withered and Wicked", cardNumber: "116/204 • EN • 2",
+      setCode: "2", setName: "Rise of the Floodborn", prices: [{ variant: "Normal", marketPrice: 0.5 }] },
+    { ...card, name, id: "selfish", externalId: 90, subtitle: "Selfish Manipulator", cardNumber: "90/204 • EN • 1",
+      setCode: "1", setName: "The First Chapter", rarity: "Super Rare", prices: [{ variant: "Normal", marketPrice: 0.75 }] },
+  ];
+  const partial = { ...pocket, candidates, detection: { ...pocket.detection, name, subtitle: "" },
+    match: { reason: "ambiguous", matched: ["Name"], conflicts: [] } };
+  let scans = 0;
+  await page.route("**/api/auth/config", route => route.fulfill({ json: {} }));
+  await page.route("**/api/binder/access", route => route.fulfill({ json: { publicScans: true } }));
+  await page.route("**/api/card-images/*", route => route.fulfill({
+    contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="140"/>',
+  }));
+  await page.route("**/api/binder/scan", route => {
+    scans++;
+    return route.fulfill({ json: { pockets: [partial, partial] } });
+  });
+  await page.goto(route);
+  await expect(page.getByRole("button", { name: "Choose photos" })).toBeEnabled();
+  const png = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
+  await page.getByLabel("Choose binder photos").setInputFiles({
+    name: "binder.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
+  });
+  await page.getByRole("button", { name: "Scan 1 photo" }).tap();
+  const rows = page.getByRole("article");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.locator(".row-total strong")).toHaveText(["—", "—"]);
+  const choices = rows.getByRole("group", { name: "Select a printing for Mother Gothel" });
+  await expect(choices).toHaveCount(2);
+  for (const group of await choices.all()) {
+    await expect(group.locator("img")).toHaveCount(3);
+    await group.getByRole("button", { name: "Show 1 more" }).tap();
+    for (const candidate of candidates) {
+      const option = group.getByRole("button", { name: candidate.cardNumber });
+      await expect(option.locator("img")).toHaveJSProperty("naturalWidth", 100);
+      await expect(option.getByText(candidate.subtitle)).toBeVisible();
+      await expect(option.getByText("$" + candidate.prices[0].marketPrice.toFixed(2))).toBeVisible();
+    }
+    await group.getByRole("button", { name: "Show fewer" }).tap();
+    await expect(group.locator("img")).toHaveCount(3);
+  }
+  await rows.first().getByLabel(/Quantity for/).fill("3");
+  await rows.first().getByLabel(/TCG multiplier for/).fill("1.5");
+  const thumbnail = choices.getByRole("button", { name: candidates[0].cardNumber }).locator("img");
+  await thumbnail.first().tap();
+  await expect(rows.locator(".row-total strong")).toHaveText(["$9.00", "—"]);
+  await thumbnail.tap();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.getByLabel(/Quantity for Mother Gothel/)).toHaveValue("4");
+  await expect(rows.getByLabel(/TCG multiplier for Mother Gothel/)).toHaveValue("1.5");
+  await expect(rows.locator(".row-total strong")).toHaveText("$12.00");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(scans).toBe(1);
+});
+
 test("without live camera support, native captures and gallery uploads share the scan limit", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.addInitScript(() => Object.defineProperty(navigator, "mediaDevices", { value: undefined }));
