@@ -103,7 +103,7 @@ Typical mapping:
 
 - `None` -> Normal.
 - `Silver` -> Foil.
-- premium foil types such as `Lava`, `Magma`, `Satin`, `Lore`, `Glitter`, etc. -> Holofoil.
+- premium foil types such as `Lava`, `Magma`, `Satin`, `Lore`, `Glitter`, `Tinsel`, etc. -> Holofoil.
 
 ### Card detail and Market Intelligence
 

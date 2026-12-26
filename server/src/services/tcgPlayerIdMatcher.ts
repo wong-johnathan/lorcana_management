@@ -3,6 +3,8 @@
 // structural input types and does not import from priceSync.ts (one-directional
 // dependency priceSync -> matcher).
 
+import { availableInventoryVariants, type InventoryVariant } from "./inventoryVariants.js";
+
 export interface TcgcsvProduct {
   productId: number;
   name: string;
@@ -63,24 +65,11 @@ const ALLOWED_RARITIES = new Set([
   "Iconic",
 ]);
 
-// Premium foil treatments that map to the TCGCSV "Holofoil" price variant.
-// Mirrors client/src/utils/cardVariants.ts HOLOFOIL_FOIL_TYPES, plus "Tinsel"
-// (used by the Hyperia City Enchanted cards per the approved design mapping).
-const HOLOFOIL_FOIL_TYPES = new Set([
-  "CalendarWave",
-  "FreeForm1",
-  "FreeForm2",
-  "Glitter",
-  "Lava",
-  "Lore",
-  "Magma",
-  "RainbowPillars",
-  "Satin",
-  "SeaWave",
-  "Tempest",
-  "Tinsel",
-  "VerticalWave",
-]);
+const PRICE_SUBTYPES: Record<InventoryVariant, string> = {
+  normal: "Normal",
+  foil: "Cold Foil",
+  holofoil: "Holofoil",
+};
 
 export function normalizeToken(input: string): string {
   return input
@@ -120,16 +109,8 @@ export function canonicalRarity(label: string | null): string | null {
 // product's price subTypeNames. A mismatch is a WARN-level signal only; it never
 // blocks a match, because name+number+rarity evidence is stronger than variant drift.
 export function areVariantsConsistent(foilTypes: string[], subTypeNames: string[]): boolean {
-  const expected = new Set<string>();
-  if (foilTypes.length === 0 || foilTypes.includes("None")) expected.add("Normal");
-  if (foilTypes.includes("Silver")) expected.add("Cold Foil");
-  if (foilTypes.some((type) => HOLOFOIL_FOIL_TYPES.has(type))) expected.add("Holofoil");
-
-  const available = new Set(subTypeNames);
-  for (const name of expected) {
-    if (!available.has(name)) return false;
-  }
-  return true;
+  const variants = availableInventoryVariants({ foilTypes });
+  return [...variants].every((variant) => subTypeNames.includes(PRICE_SUBTYPES[variant]));
 }
 
 export interface FallbackVariantMismatch {

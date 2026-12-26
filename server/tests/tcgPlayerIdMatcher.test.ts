@@ -137,6 +137,8 @@ describe("variant consistency", () => {
     expect(areVariantsConsistent([], ["Normal"])).toBe(true);
     expect(areVariantsConsistent(["None"], [])).toBe(false);
     expect(areVariantsConsistent(["Lava"], ["Holofoil"])).toBe(true);
+    expect(areVariantsConsistent(["Tinsel"], ["Holofoil"])).toBe(true);
+    expect(areVariantsConsistent(["Tinsel"], ["Cold Foil"])).toBe(false);
     expect(areVariantsConsistent(["Satin", "Silver"], ["Holofoil", "Cold Foil"])).toBe(true);
   });
 });

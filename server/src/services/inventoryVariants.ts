@@ -1,7 +1,7 @@
 export type InventoryVariant = "normal" | "foil" | "holofoil";
 export type InventoryCountsInput = { quantity?: unknown; foilQuantity?: unknown; holofoilQuantity?: unknown };
 export type CardFinishInfo = { foilTypes: string[] };
-const HOLOFOIL_FOIL_TYPES = new Set(["CalendarWave", "FreeForm1", "FreeForm2", "Glitter", "Lava", "Lore", "Magma", "RainbowPillars", "Satin", "SeaWave", "Tempest", "VerticalWave"]);
+const HOLOFOIL_FOIL_TYPES = new Set(["CalendarWave", "FreeForm1", "FreeForm2", "Glitter", "Lava", "Lore", "Magma", "RainbowPillars", "Satin", "SeaWave", "Tempest", "Tinsel", "VerticalWave"]);
 export function availableInventoryVariants(card: CardFinishInfo): Set<InventoryVariant> {
   const foilTypes = card.foilTypes ?? [];
   const variants = new Set<InventoryVariant>();
