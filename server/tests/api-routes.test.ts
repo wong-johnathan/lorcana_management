@@ -1228,10 +1228,10 @@ describe("inventory routes", () => {
       entry({ id: "entry_b", card: card({ id: "b", setNumber: 2, collectorNumber: 1, cardNumber: "1/204", name: "Beta" }) }),
       entry({ id: "entry_a", card: card({ id: "a", setNumber: 1, collectorNumber: 2, cardNumber: "2/204", name: "Alpha" }) }),
     ]);
-    const res = await auth(request(app).get("/api/inventory").query({ search: "Mickey", color: "Amber", set: "The First Chapter", rarity: "Legendary", type: "Hero", character: "Mickey" })).expect(200);
+    const res = await auth(request(app).get("/api/inventory").query({ search: "Mickey", color: "Amber", set: "The First Chapter", rarity: "Legendary", type: "Hero", cardType: "Character", character: "Mickey" })).expect(200);
     expect(res.body.map((item: any) => item.card.id)).toEqual(["a", "b"]);
     expect(prismaMock.inventoryEntry.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ userId: "user_1", card: expect.any(Object) }),
+      where: { userId: "user_1", card: expect.objectContaining({ cardType: "Character", types: { hasSome: ["Hero"] } }) },
       include: { card: { include: { prices: true } } },
     }));
   });
@@ -1267,7 +1267,7 @@ describe("inventory routes", () => {
     await auth(request(app).delete("/api/inventory/entry_1")).expect(204);
   });
 
-  it("calculates inventory stats, wipe, CSV, and decklist outputs", async () => {
+  it("calculates inventory stats, wipe, and decklist outputs", async () => {
     prismaMock.inventoryEntry.findMany.mockResolvedValueOnce([
       entry({ quantity: 1, foilQuantity: 1, holofoilQuantity: 1, card: { setName: "Set A", prices: [{ variant: "Normal", marketPrice: 2 }, { variant: "Cold Foil", marketPrice: 3 }, { variant: "Holofoil", marketPrice: 4 }] } }),
       entry({ id: "entry_2", quantity: 2, foilQuantity: 0, holofoilQuantity: 0, card: { setName: "Set B", prices: [] } }),
@@ -1281,14 +1281,55 @@ describe("inventory routes", () => {
     expect(prismaMock.inventoryEntry.deleteMany).not.toHaveBeenCalled();
 
     prismaMock.inventoryEntry.findMany.mockResolvedValueOnce([entry()]);
-    await auth(request(app).get("/api/inventory/export/csv")).expect(200).expect("Content-Type", /text\/csv/).expect((res) => {
-      expect(res.text).toContain("SET1,1,normal,1");
-      expect(res.text).toContain("SET1,1,foil,2");
-      expect(res.text).toContain("SET1,1,holofoil,3");
-    });
-
-    prismaMock.inventoryEntry.findMany.mockResolvedValueOnce([entry()]);
     await auth(request(app).get("/api/inventory/export/decklist")).expect(200).expect("Content-Type", /text\/plain/).expect((res) => expect(res.text).toContain("6 Mickey Mouse - Brave Little Tailor"));
+  });
+
+  it("exports the full inventory CSV with metadata on each owned finish", async () => {
+    prismaMock.inventoryEntry.findMany.mockResolvedValueOnce([entry()]);
+    const csv = await auth(request(app).get("/api/inventory/export/csv"))
+      .expect(200).expect("Content-Type", /text\/csv/).expect("Content-Disposition", /lorcana_collection\.csv/);
+    expect(prismaMock.inventoryEntry.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: "user_1" } }));
+    expect(csv.text.split(/\r?\n/)).toEqual([
+      "Set Number,Card Number,Variant,Count,Name,Color,Rarity",
+      "SET1,1,normal,1,Mickey Mouse - Brave Little Tailor,Amber,Legendary",
+      "SET1,1,foil,2,Mickey Mouse - Brave Little Tailor,Amber,Legendary",
+      "SET1,1,holofoil,3,Mickey Mouse - Brave Little Tailor,Amber,Legendary",
+    ]);
+  });
+
+  it("limits selected CSV exports to the signed-in user's printings and skips zero counts", async () => {
+    prismaMock.inventoryEntry.findMany.mockResolvedValueOnce([entry({
+      quantity: 0, foilQuantity: 0, holofoilQuantity: 1,
+      card: card({ setCode: "14", cardNumber: "239/204 • EN • 14", name: "Tiana", subtitle: "Party Hostess", color: "Steel", rarity: "Enchanted" }),
+    })]);
+    const csv = await auth(request(app).post("/api/inventory/export/csv")
+      .send({ userId: "other", cardIds: ["card_1", "unowned", "card_1"] }))
+      .expect(200).expect("Content-Type", /text\/csv/).expect("Content-Disposition", /lorcana_selection\.csv/);
+    expect(prismaMock.inventoryEntry.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: "user_1", cardId: { in: ["card_1", "unowned"] } },
+    }));
+    expect(csv.text.split(/\r?\n/)).toEqual([
+      "Set Number,Card Number,Variant,Count,Name,Color,Rarity",
+      "14,239,holofoil,1,Tiana - Party Hostess,Steel,Enchanted",
+    ]);
+  });
+
+  it("rejects unauthenticated or invalid selections without falling back to a full export", async () => {
+    const url = "/api/inventory/export/csv";
+    await request(app).post(url).send({ cardIds: ["card_1"] }).expect(401);
+    for (const cardIds of [undefined, "card_1", [], [" "], ["card_1", 1], ["x".repeat(129)], Array(10_001).fill("card_1")]) {
+      await auth(request(app).post(url).send({ cardIds })).expect(400);
+    }
+    expect(prismaMock.inventoryEntry.findMany).not.toHaveBeenCalled();
+  });
+
+  it("escapes CSV quotes, commas and line breaks and neutralizes spreadsheet formulas", async () => {
+    prismaMock.inventoryEntry.findMany.mockResolvedValueOnce([entry({
+      quantity: 1, foilQuantity: 0, holofoilQuantity: 0,
+      card: card({ name: '  =Fée, "Tricky"', subtitle: "First\nSecond", color: "Amber, Steel", rarity: "@Rare" }),
+    })]);
+    const csv = await auth(request(app).get("/api/inventory/export/csv")).expect(200);
+    expect(csv.text).toContain(`SET1,1,normal,1,"'  =Fée, ""Tricky"" - First\nSecond","Amber, Steel",'@Rare`);
   });
 
   it("gets and updates the keep policy with safe defaults", async () => {
@@ -1350,7 +1391,7 @@ describe("inventory routes", () => {
     const item = entry({ card: card({ setCode: "", cardNumber: "", subtitle: "" }) });
     prismaMock.inventoryEntry.findMany.mockResolvedValueOnce([item]).mockResolvedValueOnce([item]);
     const csv = await auth(request(app).get("/api/inventory/export/csv")).expect(200);
-    expect(csv.text).toContain(",,normal,1");
+    expect(csv.text).toContain(",,normal,1,Mickey Mouse,Amber,Legendary");
     const deck = await auth(request(app).get("/api/inventory/export/decklist")).expect(200);
     expect(deck.text.trim()).toBe("6 Mickey Mouse");
   });

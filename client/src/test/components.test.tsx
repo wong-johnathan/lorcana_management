@@ -192,9 +192,14 @@ describe("presentational components", () => {
     expect(screen.getByRole("heading", { name: "My Collection" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Rows" }));
     await userEvent.click(screen.getByRole("button", { name: "CSV" }));
+    expect(screen.getByRole("button", { name: "Export selected (0)" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select all shown" }));
+    await userEvent.click(screen.getByRole("button", { name: "Export selected (1)" }));
+    expect(onExportCsv).toHaveBeenCalledWith([makeInventoryEntry().card.id]);
+    await userEvent.click(screen.getByRole("button", { name: "Export all" }));
     await userEvent.click(screen.getByRole("button", { name: "Wipe" }));
     expect(onViewModeChange).toHaveBeenCalledWith("rows");
-    expect(onExportCsv).toHaveBeenCalled();
+    expect(onExportCsv).toHaveBeenLastCalledWith();
     expect(onWipeInventory).toHaveBeenCalled();
     expect(screen.getByRole("button", { name: /add normal card/i })).toBeInTheDocument();
   });

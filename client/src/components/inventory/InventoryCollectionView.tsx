@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Card } from "../../types";
 import CardGrid, { QuantityRow, cardIndexLabel } from "../CardGrid";
 import FilterBar from "../FilterBar";
@@ -39,7 +39,9 @@ interface InventoryCollectionViewProps {
   onViewModeChange?: (mode: InventoryViewMode) => void;
   capabilities: InventoryCollectionCapabilities;
   onSelectCard: (card: Card) => void;
-  onExportCsv?: () => void;
+  onExportCsv?: (cardIds?: string[]) => void;
+  exporting?: boolean;
+  exportError?: string;
   onWipeInventory?: () => void;
   onQuantityChange?: (card: Card, variant: InventoryVariant, delta: 1 | -1) => void;
   onQuantitySet?: (card: Card, variant: InventoryVariant, count: number) => void;
@@ -63,6 +65,8 @@ export default function InventoryCollectionView({
   capabilities,
   onSelectCard,
   onExportCsv,
+  exporting = false,
+  exportError,
   onWipeInventory,
   onQuantityChange,
   onQuantitySet,
@@ -90,6 +94,45 @@ export default function InventoryCollectionView({
     }
     return map;
   }, [entries]);
+
+  const [selection, setSelection] = useState<Set<string> | null>(null);
+  const selecting = capabilities.canExportCsv && onExportCsv && selection !== null;
+  const shownIds = useMemo(() => new Set(entries.filter(entry => totalInventoryCount(entry) > 0)
+    .map(entry => entry.card.id)), [entries]);
+  const selectedShown = selection ? [...selection].filter(id => shownIds.has(id)).length : 0;
+  const filtered = Object.entries(filters).some(([key, value]) => key !== "sort" && value);
+
+  // A full refresh may remove cards, but filtering should preserve hidden selections.
+  useEffect(() => {
+    if (!loading && !filtered) {
+      setSelection(previous => previous?.size ? new Set([...previous].filter(id => shownIds.has(id))) : previous);
+    }
+  }, [shownIds, loading, filtered]);
+
+  function setChecked(ids: Iterable<string>, checked: boolean) {
+    setSelection(previous => {
+      const next = new Set(previous);
+      for (const id of ids) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  function selectionBox(card: Card) {
+    const name = [card.name, card.subtitle].filter(Boolean).join(" - ");
+    return (
+      <label className={shouldUseRows ? "flex items-center pl-3 py-3 cursor-pointer" :
+        "absolute right-1 top-1 flex h-10 w-10 items-center justify-center rounded-lg bg-gray-950/90 cursor-pointer"}>
+        <input type="checkbox" className="h-5 w-5 accent-amber-500 cursor-pointer"
+          aria-label={`Select ${name} · ${cardIndexLabel(card)}`}
+          disabled={!shownIds.has(card.id)}
+          checked={selection?.has(card.id) ?? false}
+          onChange={e => setChecked([card.id], e.target.checked)} />
+      </label>
+    );
+  }
 
   const shouldUseRows = capabilities.canSwitchViewMode && viewMode === "rows";
   const canUseGridSteppers = capabilities.canEditQuantities && Boolean(onQuantityChange);
@@ -132,8 +175,10 @@ export default function InventoryCollectionView({
             {capabilities.canExportCsv && onExportCsv && (
               <button
                 type="button"
-                onClick={onExportCsv}
-                className="flex items-center gap-1.5 bg-gray-800 hover:bg-gray-700 text-sm px-3 py-1.5 rounded-md transition-colors text-gray-300"
+                aria-expanded={Boolean(selecting)}
+                onClick={() => setSelection(selecting ? null : new Set())}
+                className={`flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-md transition-colors ${selecting
+                  ? "bg-amber-500 text-gray-950 font-semibold" : "bg-gray-800 hover:bg-gray-700 text-gray-300"}`}
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5h5.586a1 1 0 01.707.293l5.414 5.414A1 1 0 0119 6.414V19a2 2 0 01-2 2z" />
@@ -158,6 +203,42 @@ export default function InventoryCollectionView({
         <FilterBar filters={filters} onChange={onFiltersChange} />
       </div>
 
+      {selecting && (
+        <section aria-label="CSV export" className="sticky top-0 z-20 mx-3 mb-3 rounded-lg border border-gray-700 bg-gray-900 p-3 text-xs shadow-lg sm:text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" className="h-4 w-4 accent-amber-500"
+                  disabled={loading || !shownIds.size}
+                  checked={shownIds.size > 0 && selectedShown === shownIds.size}
+                  ref={el => { if (el) el.indeterminate = selectedShown > 0 && selectedShown < shownIds.size; }}
+                  onChange={e => setChecked(shownIds, e.target.checked)} />
+                Select all shown
+              </label>
+              <button type="button" disabled={!selection.size} className="text-amber-300 disabled:text-gray-500 hover:underline"
+                onClick={() => setSelection(new Set())}>Clear selection</button>
+              {filtered && !loading && selectedShown < selection.size && (
+                <span className="text-xs text-gray-400">{selection.size - selectedShown} hidden by filters</span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={exporting} onClick={() => onExportCsv()}
+                className="rounded-md bg-gray-800 px-2 py-2 hover:bg-gray-700 disabled:opacity-50 sm:px-3">Export all</button>
+              {filtered && <button type="button" disabled={exporting || loading || !shownIds.size} onClick={() => onExportCsv([...shownIds])}
+                className="rounded-md bg-gray-800 px-2 py-2 hover:bg-gray-700 disabled:opacity-50 sm:px-3">
+                Export filtered ({loading ? "…" : shownIds.size})
+              </button>}
+              <button type="button" disabled={exporting || !selection.size} onClick={() => onExportCsv([...selection])}
+                className="rounded-md bg-amber-500 px-2 py-2 font-semibold text-gray-950 hover:bg-amber-400 disabled:opacity-50 sm:px-3">
+                Export selected ({selection.size})
+              </button>
+            </div>
+          </div>
+          {exporting && <p role="status" className="mt-2 text-gray-400">Preparing CSV…</p>}
+          {exportError && <p role="alert" className="mt-2 text-red-300">{exportError}</p>}
+        </section>
+      )}
+
       {loading ? (
         <div className="text-center text-gray-500 py-12">Loading...</div>
       ) : entries.length === 0 ? (
@@ -176,43 +257,41 @@ export default function InventoryCollectionView({
 
             return (
               <div key={entryId} className="bg-gray-900 rounded-lg border border-gray-800 overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => onExpandedIdChange?.(isExpanded ? null : entryId)}
-                  className="w-full flex items-center gap-3 p-3 text-left"
-                >
-                  {card.imageUrl ? (
-                    <img
-                      src={cardImageUrl(card)} onError={e => fallbackCardImage(e, card)}
-                      alt={card.name}
-                      className="w-12 h-16 object-cover rounded cursor-pointer hover:ring-2 hover:ring-amber-400 transition-all"
-                      loading="lazy"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectCard(card);
-                      }}
-                    />
-                  ) : (
-                    <div className="w-12 h-16 bg-gray-800 rounded flex items-center justify-center text-xs text-gray-500">?</div>
-                  )}
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium truncate">{card.name}</p>
-                    {card.subtitle && <p className="text-sm text-gray-400 truncate">{card.subtitle}</p>}
-                    <div className="flex gap-2 text-xs text-gray-500 mt-1">
-                      <span>{card.color}</span>
-                      <span>·</span>
-                      <span>{card.setName}</span>
-                      <span>·</span>
-                      <span>{card.rarity}</span>
+                <div className="flex">
+                  {selecting && selectionBox(card)}
+                  <button
+                    type="button"
+                    onClick={() => onExpandedIdChange?.(isExpanded ? null : entryId)}
+                    className="min-w-0 flex-1 flex items-center gap-3 p-3 text-left"
+                  >
+                    {card.imageUrl ? (
+                      <img
+                        src={cardImageUrl(card)} onError={e => fallbackCardImage(e, card)}
+                        alt={card.name}
+                        className="w-12 h-16 object-cover rounded cursor-pointer hover:ring-2 hover:ring-amber-400 transition-all"
+                        loading="lazy"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectCard(card);
+                        }}
+                      />
+                    ) : (
+                      <div className="w-12 h-16 bg-gray-800 rounded flex items-center justify-center text-xs text-gray-500">?</div>
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium truncate">{card.name}</p>
+                      {card.subtitle && <p className="text-sm text-gray-400 truncate">{card.subtitle}</p>}
+                      {selecting && <p className="mt-1 text-xs font-medium text-amber-300">{cardIndexLabel(card)}</p>}
+                      <p className="mt-1 text-xs text-gray-400">{card.color} · {card.setName} · {card.rarity}</p>
                     </div>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-medium">{totalInventoryCount(entry)}x</p>
-                    {entry.quantity > 0 && <p className="text-xs text-gray-400">{entry.quantity}x normal</p>}
-                    {entry.foilQuantity > 0 && <p className="text-xs text-amber-400">{entry.foilQuantity}x foil</p>}
-                    {entry.holofoilQuantity > 0 && <p className="text-xs text-purple-300">{entry.holofoilQuantity}x holofoil</p>}
-                  </div>
-                </button>
+                    <div className="text-right">
+                      <p className="text-sm font-medium">{totalInventoryCount(entry)}x</p>
+                      {entry.quantity > 0 && <p className="text-xs text-gray-400">{entry.quantity}x normal</p>}
+                      {entry.foilQuantity > 0 && <p className="text-xs text-amber-400">{entry.foilQuantity}x foil</p>}
+                      {entry.holofoilQuantity > 0 && <p className="text-xs text-purple-300">{entry.holofoilQuantity}x holofoil</p>}
+                    </div>
+                  </button>
+                </div>
 
                 {isExpanded && (
                   <div className="border-t border-gray-800 p-3 space-y-3">
@@ -276,6 +355,7 @@ export default function InventoryCollectionView({
       ) : (
         <CardGrid
           cards={cardList}
+          renderExtras={selecting ? selectionBox : undefined}
           onSelect={onSelectCard}
           ownedCardIds={ownedCardIds}
           ownedQuantities={ownedQuantities}

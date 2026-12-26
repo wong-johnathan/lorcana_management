@@ -7,7 +7,7 @@ import { collector, inventory } from "../services/api";
 import type { CollectorCard, CollectorData } from "../types/collector";
 import { emptyPlan,zero } from "../utils/collector";
 vi.mock("../context/AuthContext",()=>({useAuth:()=>({user:{id:"owner",username:"owner"}})}));
-vi.mock("../services/api",()=>({collector:{data:vi.fn(),history:vi.fn(),rates:vi.fn(),savePlan:vi.fn(),addLedger:vi.fn(),deleteLedger:vi.fn(),health:vi.fn()},inventory:{createPreview:vi.fn(),commitPreview:vi.fn(),preview:vi.fn()}}));
+vi.mock("../services/api",()=>({collector:{data:vi.fn(),history:vi.fn(),rates:vi.fn(),savePlan:vi.fn(),addLedger:vi.fn(),deleteLedger:vi.fn(),health:vi.fn()},inventory:{exportCsv:vi.fn(),createPreview:vi.fn(),commitPreview:vi.fn(),preview:vi.fn()}}));
 const card:CollectorCard={id:"a",name:"Mickey",subtitle:"Detective",cardNumber:"1/204",setName:"Set",setCode:"1",rarity:"Rare",foilTypes:["None","Silver"],imageUrl:"",imageObjectKey:null,prices:[{variant:"Normal",marketPrice:3},{variant:"Cold Foil",marketPrice:5}]};
 const data:CollectorData={isOperator:false,cards:[card],entries:[{cardId:"a",quantity:2,foilQuantity:0,holofoilQuantity:0}],plans:[],ledger:[],policy:null,overrides:[]};
 function show(){return render(<MemoryRouter><CollectorPage/></MemoryRouter>);}
@@ -55,6 +55,18 @@ describe("collector workspace",()=>{
   expect(screen.getByText("Need 1 / 1")).toBeInTheDocument();
   await user.click(screen.getByRole("button",{name:"Normal playset"}));
   expect(screen.getByText("Need 2 / 4")).toBeInTheDocument();
+ });
+ it("exports only selected cards with saved inventory in the bulk editor", async () => {
+  const user = userEvent.setup();
+  vi.mocked(collector.data).mockResolvedValue({...data, cards:[card, {...card, id:"unowned", name:"Tiana"}]});
+  vi.mocked(inventory.exportCsv).mockRejectedValueOnce(new Error("Export unavailable"));
+  show();
+  await user.click(await screen.findByRole("button", {name:"Bulk edit"}));
+  expect(screen.getByRole("button", {name:"Export selected CSV (0)"})).toBeDisabled();
+  await user.click(screen.getByRole("button", {name:"Select filtered cards"}));
+  await user.click(screen.getByRole("button", {name:"Export selected CSV (1)"}));
+  expect(inventory.exportCsv).toHaveBeenCalledWith(["a"]);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Export unavailable");
  });
  it("previews an exact inventory edit before commit",async()=>{
   const user=userEvent.setup();show();
