@@ -54,20 +54,55 @@ export function parseQuantity(value: string): number {
   if (!/^\d+$/.test(value.trim()) || Number(value) > 2147483647) throw new Error("Quantities must be whole non-negative numbers");
   return Number(value);
 }
-// Exact card ID (spreadsheet) or existing export's set/collector/variant format.
+// A quoted CSV/TSV cell can contain delimiters, doubled quotes and line breaks.
+function spreadsheetRows(text: string): string[][] {
+  const input = text.trimStart() + "\n";
+  const separator = input.split(/[\r\n]/, 1)[0].includes("\t") ? "\t" : ",";
+  const rows: string[][] = [];
+  let row: string[] = [], value = "";
+  let state: "plain" | "quoted" | "closed" = "plain";
+  for (let i = 0; i < input.length; i++) {
+    const char = input[i];
+    if (state === "quoted") {
+      if (char !== '"') value += char;
+      else if (input[i + 1] === '"') { value += '"'; i++; }
+      else state = "closed";
+    } else if (char === separator || char === "\r" || char === "\n") {
+      row.push(value.trim());
+      value = "";
+      state = "plain";
+      if (char !== separator) {
+        rows.push(row);
+        row = [];
+        if (char === "\r" && input[i + 1] === "\n") i++;
+      }
+    } else if (char === '"' && state === "plain" && !value.trim()) {
+      state = "quoted";
+    } else if (char === '"' || (state === "closed" && char.trim())) {
+      throw new Error(`Row ${rows.length + 1}: invalid quoted field`);
+    } else {
+      value += char;
+    }
+  }
+  if (state === "quoted") throw new Error(`Row ${rows.length + 1}: unclosed quoted field`);
+  return rows;
+}
+
+// Only the first four export fields identify the printing, variant and quantity.
 // Reject ambiguous matches; never guess between printings or languages.
 export function importInventory(text: string, data: CollectorData): BulkEdit[] {
-  const lines = text.replace(/^\uFEFF/, "").trim().split(/\r?\n/);
-  const separator = lines[0].includes("\t") ? "\t" : ",";
-  const header = lines.shift()!.split(separator).map(s => s.trim().toLowerCase());
-  const byId = header.join(",") === "card id,normal,cold foil,holofoil";
-  if (!byId && header.join(",") !== "set number,card number,variant,count") throw new Error("Use the provided spreadsheet template or existing inventory CSV export");
+  const [header, ...rows] = spreadsheetRows(text);
+  const matches = (fields: string[]) => header.length === fields.length && header.every((cell, i) => cell.toLowerCase() === fields[i]);
+  const byId = matches(["card id", "normal", "cold foil", "holofoil"]);
+  const exportFields = ["set number", "card number", "variant", "count"];
+  if (!byId && !matches(exportFields) && !matches([...exportFields, "name", "color", "rarity"])) {
+    throw new Error("Use the provided spreadsheet template or existing inventory CSV export");
+  }
   const entries = new Map(data.entries.map(e => [e.cardId, e]));
   const result = new Map<string, BulkEdit>(), seen = new Set<string>();
-  for (const [index, line] of lines.entries()) {
-    if (!line.trim()) continue;
-    const cells = line.split(separator).map(s => s.trim());
-    if (cells.length !== 4) throw new Error(`Row ${index + 2}: expected four columns`);
+  for (const [index, cells] of rows.entries()) {
+    if (cells.length === 1 && !cells[0]) continue;
+    if (cells.length !== header.length) throw new Error(`Row ${index + 2}: expected ${header.length} columns`);
     const candidates = byId ? data.cards.filter(c => c.id === cells[0]) : data.cards.filter(c => c.setCode === cells[0] && c.cardNumber.split(/[/•]/)[0].trim() === cells[1]);
     if (candidates.length !== 1) throw new Error(`Row ${index + 2}: card not found or ambiguous — use exact Card ID template`);
     const card = candidates[0], before = entries.get(card.id) ?? zero();

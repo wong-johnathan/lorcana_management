@@ -18,6 +18,7 @@ vi.mock("../components/FilterBar", () => ({
 vi.mock("../services/api", () => ({
   inventory: {
     list: vi.fn(),
+    exportCsv: vi.fn(),
     stats: vi.fn(),
     update: vi.fn(),
     remove: vi.fn(),
@@ -92,6 +93,51 @@ describe("InventoryPage", () => {
     vi.mocked(inventory.update).mockReset();
     vi.mocked(inventory.remove).mockReset();
 
+  });
+
+  it("retains checked printings across filters and retries a failed download without exporting other cards", async () => {
+    const user = userEvent.setup();
+    const mickey = makeInventoryEntry();
+    const tiana = makeInventoryEntry({ id: "entry_2", card: makeCard({ id: "tiana", name: "Tiana", subtitle: "Party Hostess" }) });
+    vi.mocked(inventory.list).mockResolvedValueOnce([mickey, tiana]).mockResolvedValueOnce([mickey]);
+    vi.mocked(inventory.stats).mockResolvedValue(stats);
+    vi.mocked(inventory.exportCsv).mockRejectedValueOnce(new Error("Download unavailable"))
+      .mockResolvedValue(new Blob(["csv"], { type: "text/csv" }));
+    const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const url = vi.fn(() => "blob:test");
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL = url;
+      static revokeObjectURL = revoke;
+    });
+    try {
+      render(<MemoryRouter><InventoryPage /></MemoryRouter>);
+      await user.click(await screen.findByRole("button", { name: "CSV" }));
+      await user.click(screen.getByRole("checkbox", { name: /Select Tiana/ }));
+      expect(screen.getByRole("checkbox", { name: "Select all shown" })).toBePartiallyChecked();
+      await user.click(screen.getByRole("button", { name: "Mock filters" }));
+      const allShown = screen.getByRole("checkbox", { name: "Select all shown" });
+      await user.click(allShown);
+      expect(screen.getByRole("button", { name: "Export selected (2)" })).toBeEnabled();
+      await user.click(allShown);
+      await user.click(screen.getByRole("button", { name: "Export selected (1)" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Download unavailable");
+      expect(inventory.exportCsv).toHaveBeenLastCalledWith(["tiana"]);
+      expect(download).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Export filtered (1)" }));
+      expect(inventory.exportCsv).toHaveBeenLastCalledWith([mickey.cardId]);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(download.mock.instances[0]).toHaveProperty("download", "lorcana_selection.csv");
+      await user.click(screen.getByRole("button", { name: "Clear selection" }));
+      expect(screen.getByRole("button", { name: "Export selected (0)" })).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: "Export all" }));
+      expect(download.mock.instances[1]).toHaveProperty("download", "lorcana_collection.csv");
+      await waitFor(() => expect(revoke).toHaveBeenCalledTimes(2));
+      await user.click(screen.getByRole("button", { name: "CSV" }));
+      expect(screen.queryByRole("checkbox", { name: "Select all shown" })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("opens private Activity from its URL and explains forward-only recording", async () => {

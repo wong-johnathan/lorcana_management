@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useInventoryCsv } from "../hooks/useInventoryCsv";
 import { Link, useSearchParams } from "react-router-dom";
 import { inventory as inventoryApi, cards as cardsApi } from "../services/api";
 import type { Card, InventoryEntry, InventoryStats } from "../types";
@@ -47,6 +48,8 @@ export default function InventoryPage() {
   const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const { exportCsv, exporting, exportError } = useInventoryCsv();
+  const latestLoad = useRef(0);
   const cardId = searchParams.get("card");
   const activeTab = parseInventoryTab(searchParams.get("tab"), true);
 
@@ -97,6 +100,8 @@ export default function InventoryPage() {
   }, []);
 
   const load = useCallback(async (reportFailure = false) => {
+    // A slower search must not replace the cards shown for a newer filter.
+    const loadId = ++latestLoad.current;
     setLoading(true);
     try {
       const params: Record<string, string> = { ...filters };
@@ -104,13 +109,16 @@ export default function InventoryPage() {
         inventoryApi.list(params),
         inventoryApi.stats(),
       ]);
+      if (loadId !== latestLoad.current) return;
       setEntries(entriesData);
       setStats(statsData);
     } catch (err) {
+      if (loadId !== latestLoad.current) return;
+      setEntries([]);
       setError(inventoryError(err, "Failed to load inventory"));
       if (reportFailure) throw err;
     } finally {
-      setLoading(false);
+      if (loadId === latestLoad.current) setLoading(false);
     }
   }, [filters]);
 
@@ -186,22 +194,6 @@ export default function InventoryPage() {
     }
   };
 
-  const handleExport = () => {
-    const token = localStorage.getItem("token");
-    const url = "/api/inventory/export/csv";
-    fetch(url, { headers: { Authorization: `Bearer ${token}` } })
-      .then((res) => res.blob())
-      .then((blob) => {
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = "lorcana_collection.csv";
-        a.click();
-        URL.revokeObjectURL(a.href);
-      })
-      .catch((err) => console.error("Export failed:", err));
-  };
-
-
   const handleSelectCard = (card: Card) => {
     const params = new URLSearchParams(searchParams);
     params.set("card", card.id);
@@ -242,14 +234,19 @@ export default function InventoryPage() {
           title="My Collection"
           entries={entries}
           filters={filters}
-          onFiltersChange={setFilters}
+          onFiltersChange={next => {
+            setLoading(true);
+            setFilters(next);
+          }}
           loading={loading}
           emptyMessage="No cards in your inventory yet. Add cards from the database."
           viewMode={viewMode}
           onViewModeChange={setViewMode}
           capabilities={inventoryCapabilities}
           onSelectCard={handleSelectCard}
-          onExportCsv={handleExport}
+          onExportCsv={exportCsv}
+          exporting={exporting}
+          exportError={exportError}
           onWipeInventory={() => setWipeConfirmOpen(true)}
           onQuantityChange={handleGridQuantityChange}
           onQuantitySet={(card, variant, count) => handleGridQuantityChange(card, variant, 1, count)}

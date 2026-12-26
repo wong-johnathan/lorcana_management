@@ -42,7 +42,7 @@ function inventoryQuery(params: object): string {
 
 async function request<T>(
   path: string,
-  options: RequestInit = {},
+  { responseType, ...options }: RequestInit & { responseType?: "blob" } = {},
   session?: AuthSession,
 ): Promise<T> {
   const ensureCurrent = () => {
@@ -76,8 +76,9 @@ async function request<T>(
   }
 
   if (res.status === 204) return undefined as T;
-  const body = await res.json();
+  const body = responseType === "blob" ? await res.blob() : await res.json();
   ensureCurrent();
+  if (responseType === "blob" && record !== readSessionRecord()) throw new Error("Session changed during export");
   return body;
 }
 
@@ -169,6 +170,11 @@ export const cards = {
 };
 
 export const inventory = {
+  exportCsv: (cardIds?: string[]) =>
+    request<Blob>("/inventory/export/csv", {
+      responseType: "blob",
+      ...(cardIds !== undefined && { method: "POST", body: JSON.stringify({ cardIds }) }),
+    }),
   activity: (filters: InventoryActivityFilters = {}) =>
     request<InventoryActivityResponse>(`/inventory/activity?${inventoryQuery(filters)}`),
   activityDetail: (id: string, page = 1, limit = 50) =>

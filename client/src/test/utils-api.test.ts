@@ -40,6 +40,31 @@ describe("API client wrapper", () => {
     fetchMock.mockReset();
   });
 
+  it("requests an authenticated CSV for all cards or the exact IDs selected", async () => {
+    localStorage.setItem("token", "abc");
+    const file = new Blob(["csv"], { type: "text/csv" });
+    fetchMock.mockResolvedValue({ ok: true, blob: async () => file });
+    await expect(inventory.exportCsv()).resolves.toBe(file);
+    expect(fetchMock).toHaveBeenCalledWith("/api/inventory/export/csv", expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: "Bearer abc" }),
+    }));
+    expect(fetchMock.mock.calls[0][1].body).toBeUndefined();
+    await expect(inventory.exportCsv(["id_2"])).resolves.toBe(file);
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/inventory/export/csv", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ cardIds: ["id_2"] }),
+    }));
+  });
+
+  it("rejects CSV errors and discards files when the account changes", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ error: "Invalid selection" }) });
+    await expect(inventory.exportCsv([])).rejects.toThrow("Invalid selection");
+    fetchMock.mockResolvedValueOnce({ ok: true, blob: async () => {
+      localStorage.setItem("token", "another-account");
+      return new Blob(["csv"]);
+    } });
+    await expect(inventory.exportCsv()).rejects.toThrow("Session changed");
+  });
+
   it("sends JSON requests, auth headers, and parses responses", async () => {
     localStorage.setItem("token", "abc");
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ token: "new", user: { id: "u", username: "jw" } }) });

@@ -570,6 +570,65 @@ test("authenticated user logs in, sees inventory, and public collection stays re
   await page.goto("/collection/user_1");
   await expect(page.getByText("Mickey Mouse").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /add normal card/i })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "CSV" })).toHaveCount(0);
+});
+
+test("exports all, filtered or hand-picked inventory cards on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(token => {
+    localStorage.setItem("token", token);
+    localStorage.setItem("user", JSON.stringify({ id: "user_1", username: "jw" }));
+  }, validClientToken);
+  const tiana = {
+    ...card, id: "card_2", name: "Tiana", subtitle: "Party Hostess", setCode: "14",
+    cardNumber: "239/204 • EN • 14", color: "Steel", rarity: "Enchanted", foilTypes: ["Tinsel"],
+  };
+  const entries = [inventoryEntry, {
+    ...inventoryEntry, id: "entry_2", cardId: tiana.id, card: tiana, quantity: 0, holofoilQuantity: 2,
+  }];
+  await page.route(/\/api\/inventory(?:\?.*)?$/, route => {
+    const search = new URL(route.request().url()).searchParams.get("search") ?? "";
+    return route.fulfill({ json: entries.filter(entry => entry.card.name.includes(search)) });
+  });
+  const header = "Set Number,Card Number,Variant,Count,Name,Color,Rarity";
+  const mickeyRow = "SET1,1,normal,1,Mickey Mouse - Brave Little Tailor,Amber,Legendary";
+  const tianaRow = "14,239,holofoil,2,Tiana - Party Hostess,Steel,Enchanted";
+  const endpoint = "**/api/inventory/export/csv";
+  await page.route(endpoint, route => {
+    const req = route.request();
+    const ids = req.method() === "GET" ? [card.id, tiana.id] : req.postDataJSON().cardIds;
+    const rows = [mickeyRow, tianaRow].filter((_, i) => ids.includes(entries[i].cardId));
+    return route.fulfill({ contentType: "text/csv", body: [header, ...rows].join("\r\n") });
+  });
+  const downloadCsv = async (name: string, rows: string[], cardIds?: string[]) => {
+    const [request, download] = await Promise.all([
+      page.waitForRequest(endpoint), page.waitForEvent("download"),
+      page.getByRole("button", { name, exact: true }).click(),
+    ]);
+    expect(request.method()).toBe(cardIds ? "POST" : "GET");
+    expect(request.headers().authorization).toBe(`Bearer ${validClientToken}`);
+    if (cardIds) expect(request.postDataJSON()).toEqual({ cardIds });
+    expect(download.suggestedFilename()).toMatch(/\.csv$/);
+    expect(await readFile(await download.path(), "utf8")).toBe([header, ...rows].join("\r\n"));
+  };
+
+  await page.goto("/inventory");
+  await page.getByRole("button", { name: "CSV" }).click();
+  const mickey = page.getByRole("checkbox", { name: /^Select Mickey Mouse/ });
+  await mickey.check();
+  await page.getByRole("button", { name: "Grid" }).click();
+  await expect(mickey).toBeChecked();
+  await page.getByPlaceholder("Search by name...").fill("Tiana");
+  await expect(page.getByRole("checkbox", { name: /^Select Tiana/ })).toBeVisible();
+  await expect(mickey).toHaveCount(0);
+  await downloadCsv("Export filtered (1)", [tianaRow], [tiana.id]);
+  await downloadCsv("Export selected (1)", [mickeyRow], [card.id]);
+  await downloadCsv("Export all", [mickeyRow, tianaRow]);
+  await page.getByPlaceholder("Search by name...").clear();
+  await expect(mickey).toBeChecked();
+  await page.getByRole("button", { name: "Clear selection" }).click();
+  await expect(page.getByRole("button", { name: "Export selected (0)" })).toBeDisabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test("user edits public profile and shared collection profile tab only shows visible fields", async ({ page }) => {

@@ -28,6 +28,28 @@ describe("collector calculations",()=>{
   expect(importInventory("Set Number,Card Number,Variant,Count\n1,1,normal,0\n1,1,cold foil,8",data)[0].after).toEqual({quantity:0,foilQuantity:8,holofoilQuantity:0});
   expect(importInventory("Card ID,Normal,Cold Foil,Holofoil\n\nb,0,0,3",data)[0].after.holofoilQuantity).toBe(3);
  });
+ it("imports seven-column inventory exports with quoted and multiline metadata", () => {
+   const csv = [
+     '\uFEFF"Set Number",Card Number,Variant,Count,Name,Color,Rarity',
+     '1,1,"normal","9","Mickey, the ""Detective""\r\nReturns","Amber, Ruby",Rare',
+     '1,2,holofoil,3,Other card,Steel,Enchanted',
+   ].join("\r\n");
+   expect(importInventory(csv, data).map(edit => edit.after)).toEqual([
+     { quantity: 9, foilQuantity: 2, holofoilQuantity: 0 },
+     { quantity: 0, foilQuantity: 0, holofoilQuantity: 3 },
+   ]);
+   const tsv = "Set Number\tCard Number\tVariant\tCount\tName\tColor\tRarity\n1\t1\tfoil\t6\tMickey\tAmber\t";
+   expect(importInventory(tsv, data)[0].after.foilQuantity).toBe(6);
+ });
+ it("rejects malformed export rows and still validates variants and duplicates", () => {
+   const header = "Set Number,Card Number,Variant,Count,Name,Color,Rarity\n";
+   const row = "1,1,normal,1,Mickey,Amber,Rare";
+   expect(() => importInventory(header + '1,1,normal,1,"Mickey,Amber,Rare', data)).toThrow(/unclosed/);
+   expect(() => importInventory(header + '1,1,normal,1,"Mickey"bad,Amber,Rare', data)).toThrow(/invalid quoted/);
+   expect(() => importInventory(header + "1,1,normal,1", data)).toThrow(/columns/);
+   expect(() => importInventory(header + row + "\n" + row, data)).toThrow(/duplicate/);
+   expect(() => importInventory(header + row.replace("normal", "holofoil"), data)).toThrow(/unavailable/);
+ });
  it("rejects invalid rows, duplicate IDs, ambiguous cards and unsupported variants",()=>{
    for(const text of ["bad header","Card ID,Normal,Cold Foil,Holofoil\na,1,0","Card ID,Normal,Cold Foil,Holofoil\nno,1,0,0","Card ID,Normal,Cold Foil,Holofoil\na,1,0,1","Card ID,Normal,Cold Foil,Holofoil\na,1,0,0\na,1,0,0","Set Number,Card Number,Variant,Count\n1,1,invalid,4"]) expect(()=>importInventory(text,data)).toThrow();
    expect(()=>importInventory("Set Number,Card Number,Variant,Count\n1,1,normal,4",{...data,cards:[card,{...card,id:"duplicate"}]})).toThrow(/ambiguous/);

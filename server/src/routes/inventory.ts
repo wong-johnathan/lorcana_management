@@ -246,7 +246,7 @@ inventoryRouter.post("/previews/:id/commit", async (req: AuthRequest, res: Respo
 inventoryRouter.get("/", async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user!.userId;
-    const { search, color, set, rarity, type, character } = req.query;
+    const { search, color, set, rarity, type, cardType, character } = req.query;
 
     const where: any = { userId };
     const cardWhere: any = {};
@@ -261,6 +261,7 @@ inventoryRouter.get("/", async (req: AuthRequest, res: Response) => {
     if (set && typeof set === "string") cardWhere.setName = { in: set.split(",") };
     if (rarity && typeof rarity === "string") cardWhere.rarity = { in: rarity.split(",") };
     if (type && typeof type === "string") cardWhere.types = { hasSome: type.split(",") };
+    if (cardType && typeof cardType === "string") cardWhere.cardType = cardType;
     if (character && typeof character === "string") {
       cardWhere.character = { contains: character, mode: "insensitive" };
     }
@@ -356,32 +357,60 @@ inventoryRouter.get("/stats", async (req: AuthRequest, res: Response) => {
 
 inventoryRouter.delete("/", previewRequired);
 
-inventoryRouter.get("/export/csv", async (req: AuthRequest, res: Response) => {
+function csvCell(value: string | number): string {
+  const raw = String(value);
+  // CSV quotes alone do not prevent spreadsheets from evaluating formulas.
+  const text = /^(?:\s*[=+@-]|[\t\r\n])/.test(raw) ? `'${raw}` : raw;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+const MAX_CSV_CARD_IDS = 10_000;
+
+async function exportInventoryCsv(req: AuthRequest, res: Response) {
   try {
     const userId = req.user!.userId;
+    let cardIds: string[] | undefined;
+    if (req.method === "POST") {
+      const ids: unknown = req.body?.cardIds;
+      if (!Array.isArray(ids) || !ids.length || ids.length > MAX_CSV_CARD_IDS ||
+          ids.some(id => typeof id !== "string" || !/^[\w-]{1,128}$/.test(id))) {
+        res.status(400).json({ error: `Select between 1 and ${MAX_CSV_CARD_IDS} valid card IDs` });
+        return;
+      }
+      cardIds = [...new Set(ids)];
+    }
     const entries = await prisma.inventoryEntry.findMany({
-      where: { userId },
-      include: { card: true },
+      where: cardIds ? { userId, cardId: { in: cardIds } } : { userId },
+      select: {
+        quantity: true, foilQuantity: true, holofoilQuantity: true,
+        card: { select: { setCode: true, cardNumber: true, name: true, subtitle: true, color: true, rarity: true } },
+      },
       orderBy: { card: { name: "asc" } },
     });
 
-    const lines = ["Set Number,Card Number,Variant,Count"];
-    for (const e of entries) {
-      const setNum = e.card.setCode || "";
-      const cardNum = (e.card.cardNumber || "").split(/[/•]/)[0].trim();
-      if (e.quantity > 0) lines.push(`${setNum},${cardNum},normal,${e.quantity}`);
-      if (e.foilQuantity > 0) lines.push(`${setNum},${cardNum},foil,${e.foilQuantity}`);
-      if (e.holofoilQuantity > 0) lines.push(`${setNum},${cardNum},holofoil,${e.holofoilQuantity}`);
+    const lines = ["Set Number,Card Number,Variant,Count,Name,Color,Rarity"];
+    for (const { card, quantity, foilQuantity, holofoilQuantity } of entries) {
+      const cardNum = card.cardNumber.split(/[/•]/)[0].trim();
+      const name = card.subtitle ? `${card.name} - ${card.subtitle}` : card.name;
+      const variants = [["normal", quantity], ["foil", foilQuantity], ["holofoil", holofoilQuantity]] as const;
+      for (const [variant, count] of variants) {
+        if (count > 0) {
+          lines.push([card.setCode, cardNum, variant, count, name, card.color, card.rarity].map(csvCell).join(","));
+        }
+      }
     }
 
     res.setHeader("Content-Type", "text/csv");
-    res.setHeader("Content-Disposition", "attachment; filename=lorcana_collection.csv");
+    res.setHeader("Content-Disposition", `attachment; filename=${cardIds ? "lorcana_selection.csv" : "lorcana_collection.csv"}`);
     res.send(lines.join("\n"));
   } catch (error) {
     console.error("Export CSV error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
-});
+}
+
+inventoryRouter.get("/export/csv", exportInventoryCsv);
+inventoryRouter.post("/export/csv", exportInventoryCsv);
 
 inventoryRouter.get("/export/decklist", async (req: AuthRequest, res: Response) => {
   try {

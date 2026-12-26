@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { useInventoryCsv } from "../hooks/useInventoryCsv";
 import { useAuth } from "../context/AuthContext";
 import { collector, inventory } from "../services/api";
 import type { CollectorCard, CollectorData, CollectorHistory, CollectorLedger, CollectorPlan, CollectorRates } from "../types/collector";
@@ -150,6 +151,11 @@ function BulkEditor({ data, filtered, onSaved }: { data: CollectorData; filtered
   const [baseline,setBaseline] = useState(() => new Map<string,InventoryCountSet>(data.entries.map(e=>[e.cardId,e])));
   const [draft,setDraft] = useState<Record<string,InventoryCountSet>>({});
   const [selected,setSelected] = useState<Set<string>>(new Set());
+  const { exportCsv, exporting, exportError } = useInventoryCsv();
+  const selectedOwned = [...selected].filter(id => {
+    const saved = baseline.get(id);
+    return saved && (saved.quantity || saved.foilQuantity || saved.holofoilQuantity);
+  });
   const [batch,setBatch] = useState("0");
   const [batchVariant,setBatchVariant] = useState<InventoryVariant>("normal");
   const [page,setPage] = useState(1);
@@ -202,7 +208,15 @@ function BulkEditor({ data, filtered, onSaved }: { data: CollectorData; filtered
     {preview ? <><p>{preview.changedCards} changed cards. {preview.blockedReason}</p><InventoryItems items={preview.items}/><InventoryPager pagination={preview.pagination} disabled={busy} label="Edit preview cards" onPage={async p=>{setBusy(true);try{setPreview(await inventory.preview(preview.id,p));}catch(e){setError(errorText(e));}finally{setBusy(false);}}}/><div className="flex gap-2"><button className={button} disabled={busy||uncertain} onClick={()=>setPreview(null)}>Back to edit</button><button className={primary} disabled={busy||(!preview.canExecute&&!uncertain)} onClick={commit}>{uncertain?"Retry same preview":"Confirm inventory changes"}</button></div>{uncertain&&<p>Outcome unknown. Retry this preview to reconcile; do not start another change.</p>}</> : <>
     <div className="flex flex-wrap gap-2"><select className={input} aria-label="Batch variant" value={batchVariant} onChange={e=>setBatchVariant(e.target.value as InventoryVariant)}>{variants.map(v=><option value={v} key={v}>{variantLabels[v]}</option>)}</select><input className={input+" w-24"} aria-label="Batch quantity" value={batch} onChange={e=>setBatch(e.target.value)} inputMode="numeric"/><button className={button} disabled={!selected.size} onClick={()=>{try{const n=parseQuantity(batch);setDraft(d=>{const next={...d};for(const c of data.cards.filter(c=>selected.has(c.id)&&availableInventoryVariants(c).includes(batchVariant)))next[c.id]={...(next[c.id]??before(c.id)),[variantFields[batchVariant]]:n};return next;});setError("");}catch(e){setError(errorText(e));}}}>Set selected quantities ({selected.size})</button><button className={button} onClick={download}>Download CSV template</button></div>
     <details><summary className="cursor-pointer text-amber-300">Import CSV / paste spreadsheet</summary><div className="space-y-2 py-2"><input type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" aria-label="Import inventory file" onChange={async e=>{const f=e.target.files?.[0];if(f){if(f.size>2_000_000)setError("File is too large");else importText(await f.text());}e.target.value="";}}/><textarea aria-label="Paste inventory spreadsheet" className={input+" block w-full"} rows={4} value={paste} onChange={e=>setPaste(e.target.value)} placeholder="Card ID,Normal,Cold Foil,Holofoil"/><button className={button} onClick={()=>importText(paste)}>Stage imported quantities (replaces draft)</button></div></details>
-    <div className="flex flex-wrap gap-2"><button className={button} onClick={()=>setSelected(new Set(filtered.map(c=>c.id)))}>Select filtered cards</button><button className={button} onClick={()=>setSelected(new Set())}>Clear selection</button></div>
+    <div className="flex flex-wrap items-center gap-2">
+      <button className={button} onClick={()=>setSelected(new Set(filtered.map(c=>c.id)))}>Select filtered cards</button>
+      <button className={button} onClick={()=>setSelected(new Set())}>Clear selection</button>
+      <button className={button} disabled={busy || exporting || !selectedOwned.length} onClick={()=>exportCsv(selectedOwned)}>
+        {exporting ? "Exporting…" : `Export selected CSV (${selectedOwned.length})`}
+      </button>
+      <span className="text-xs text-gray-400">Only saved inventory counts are exported.</span>
+    </div>
+    {exportError && <p role="alert" className="text-red-300">{exportError}</p>}
     <Paged items={filtered} page={page} setPage={setPage} render={card=><tr key={card.id}><td className={cell}><input type="checkbox" aria-label={`Select ${name(card)}`} checked={selected.has(card.id)} onChange={e=>setSelected(old=>{const next=new Set(old);if(e.target.checked)next.add(card.id);else next.delete(card.id);return next;})}/></td><td className={cell}><CardLink card={card}/></td>{variants.map(v=><td className={cell} key={v}><label className="block text-xs text-gray-400">{variantLabels[v]}<input className={input+" block w-20"} aria-label={name(card)+" "+variantLabels[v]} inputMode="numeric" value={after(card.id)[variantFields[v]]} disabled={!availableInventoryVariants(card).includes(v)} onFocus={e=>e.target.select()} onChange={e=>alter(card.id,v,e.target.value||"0")}/></label></td>)}</tr>}/>
     <div className="sticky bottom-16 md:bottom-0 flex flex-wrap items-center gap-3 bg-gray-900 p-3 border-t border-gray-700"><strong>{edits.length} cards changed</strong><button className={button} disabled={busy} onClick={()=>setDraft({})}>Discard draft</button><button className={primary} disabled={busy||!edits.length} onClick={makePreview}>Review changes</button>{edits.length>500&&<span className="text-amber-300">Review the first 500 changed cards; remaining edits stay staged. Only the latest batch is undoable.</span>}</div>
     </>}
