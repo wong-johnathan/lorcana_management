@@ -72,6 +72,7 @@ describe("server pure helpers", () => {
     expect([...availableInventoryVariants({ foilTypes: [] })]).toEqual(["normal"]);
     expect([...availableInventoryVariants({ foilTypes: ["None", "Silver"] })]).toEqual(["normal", "foil"]);
     expect([...availableInventoryVariants({ foilTypes: ["Lava"] })]).toEqual(["holofoil"]);
+    expect([...availableInventoryVariants({ foilTypes: ["Tinsel"] })]).toEqual(["holofoil"]);
     expect([...availableInventoryVariants({ foilTypes: ["None", "Silver", "Magma"] })]).toEqual(["normal", "foil", "holofoil"]);
   });
 

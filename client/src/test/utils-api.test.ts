@@ -11,6 +11,7 @@ describe("client utility helpers", () => {
     expect(availableInventoryVariants({ foilTypes: ["None"] } as any)).toEqual(["normal"]);
     expect(availableInventoryVariants({ foilTypes: ["Silver"] } as any)).toEqual(["foil"]);
     expect(availableInventoryVariants({ foilTypes: ["Lava"] } as any)).toEqual(["holofoil"]);
+    expect(availableInventoryVariants({ foilTypes: ["Tinsel"] })).toEqual(["holofoil"]);
     expect(availableInventoryVariants({ foilTypes: ["None", "Silver", "Magma"] } as any)).toEqual(["normal", "foil", "holofoil"]);
     expect(isInventoryVariantAvailable({ foilTypes: ["Silver"] } as any, "foil")).toBe(true);
     expect(isInventoryVariantAvailable({ foilTypes: ["Silver"] } as any, "normal")).toBe(false);

@@ -768,6 +768,33 @@ test("market intelligence is members-only and all four sections work on mobile",
   expect(operatorWidth.content).toBeLessThanOrEqual(operatorWidth.viewport);
 });
 
+test("adds Enchanted Tiana – Party Hostess as a Holofoil from the Database grid", async ({ page }) => {
+  await page.addInitScript(token => {
+    localStorage.setItem("token", token);
+    localStorage.setItem("user", JSON.stringify({ id: "user_1", username: "jw" }));
+  }, validClientToken);
+  const tiana = {
+    ...card, id: "tiana_239", externalId: 3504, name: "Tiana", subtitle: "Party Hostess", character: "Tiana",
+    setCode: "14", setName: "Hyperia City", cardNumber: "239/204 • EN • 14", rarity: "Enchanted",
+    foilTypes: ["Tinsel"], prices: [{ ...card.prices[0], variant: "Holofoil", marketPrice: 76.43 }],
+  };
+  await page.route("**/api/cards?**", route => route.fulfill({ json: {
+    cards: [tiana], pagination: { page: 1, limit: 40, total: 1, totalPages: 1 },
+  } }));
+  await page.route("**/api/inventory", route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: [] });
+    const added = route.request().postDataJSON();
+    expect(added).toEqual({ cardId: tiana.id, quantity: 0, foilQuantity: 0, holofoilQuantity: 1 });
+    return route.fulfill({ status: 201, json: { ...inventoryEntry, ...added, card: tiana } });
+  });
+  await page.goto("/database");
+  await expect(page.getByLabel("Holofoil quantity")).toHaveValue("0");
+  await expect(page.getByRole("button", { name: /^Add (normal|foil) card$/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Add holofoil card" }).click();
+  await expect(page.getByLabel("Holofoil quantity")).toHaveValue("1");
+  await expect(page.getByText("1x", { exact: true })).toBeVisible();
+});
+
 test("stars whole families with prices hidden and clears only after confirmation on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(token => {

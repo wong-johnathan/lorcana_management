@@ -26,6 +26,7 @@ const HOLOFOIL_FOIL_TYPES = new Set([
   "Satin",
   "SeaWave",
   "Tempest",
+  "Tinsel",
   "VerticalWave",
 ]);
 
